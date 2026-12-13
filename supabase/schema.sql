@@ -83,19 +83,14 @@ drop policy if exists "Admins manage all profiles" on public.user_profiles;
 create policy "Admins manage all profiles"
   on public.user_profiles for all
   using (
-    auth.role() = 'service_role'
-    or exists (
-      select 1 from public.user_profiles up2
-      where up2.id = auth.uid()
-      and up2.role = 'admin'
-    )
+    public.is_admin()
   );
 
 -- 7. RLS policies for premium_codes
 drop policy if exists "Service role manage premium codes" on public.premium_codes;
 create policy "Service role manage premium codes"
   on public.premium_codes for all
-  using (auth.role() = 'service_role');
+  using (public.is_admin());
 
 -- 8. RLS policies for payment_requests
 -- Users can insert their own requests and read their own requests
@@ -113,27 +108,13 @@ create policy "Users read own payment requests"
 drop policy if exists "Admins read all payment requests" on public.payment_requests;
 create policy "Admins read all payment requests"
   on public.payment_requests for select
-  using (
-    auth.role() = 'service_role'
-    or exists (
-      select 1 from public.user_profiles up2
-      where up2.id = auth.uid()
-      and up2.role = 'admin'
-    )
-  );
+  using (public.is_admin());
 
 -- Admins can update payment requests (approve/reject)
 drop policy if exists "Admins update payment requests" on public.payment_requests;
 create policy "Admins update payment requests"
   on public.payment_requests for update
-  using (
-    auth.role() = 'service_role'
-    or exists (
-      select 1 from public.user_profiles up2
-      where up2.id = auth.uid()
-      and up2.role = 'admin'
-    )
-  );
+  using (public.is_admin());
 
 -- 9. SECURITY DEFINER RPC function: public.approve_payment_request
 -- This function verifies the caller is admin, updates payment request status,
@@ -284,7 +265,23 @@ begin
 end;
 $$;
 
--- 13. RLS policies for storage buckets
+-- 13. SECURITY DEFINER RPC function: public.increment_page_views
+-- Safely increments page view count via SECURITY DEFINER function
+-- Replaces unsafe "Public update views" inline policy on public.pages
+create or replace function public.increment_page_views(page_slug text)
+returns void
+language plpgsql
+set search_path = public
+security definer
+as $$
+begin
+  update public.pages
+  set views = coalesce(views, 0) + 1
+  where slug = page_slug;
+end;
+$$;
+
+-- 14. RLS policies for storage buckets
 -- card-media bucket: public read, authenticated upload
 drop policy if exists "Public read card-media" on storage.objects;
 create policy "Public read card-media"

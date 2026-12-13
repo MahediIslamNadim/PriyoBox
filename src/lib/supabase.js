@@ -126,7 +126,7 @@ export async function incrementPageViews(slug) {
   if (!isSupabaseConfigured || !slug) return;
   try {
     // Use RPC for safe view increment via SECURITY DEFINER function
-    const { error } = await supabase.rpc('public.increment_page_views', { slug_param: slug });
+    const { error } = await supabase.rpc('increment_page_views', { page_slug: slug });
     if (error) console.error('View increment error:', error);
   } catch (e) {}
 }
