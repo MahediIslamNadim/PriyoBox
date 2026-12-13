@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, Database, Shield, Users, LogOut } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import AuthModal from './AuthModal';
+import MyBoxesModal from './MyBoxesModal';
 
 export default function Navbar({ onGoHome }) {
   const [user, setUser] = useState(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [adminLoggedIn, setAdminLoggedIn] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showMyBoxesModal, setShowMyBoxesModal] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -25,6 +29,8 @@ export default function Navbar({ onGoHome }) {
         setAdminLoggedIn(true);
       } else {
         setAdminLoggedIn(false);
+        setShowAuthModal(false);
+        setShowMyBoxesModal(false);
       }
     });
 
@@ -35,12 +41,15 @@ export default function Navbar({ onGoHome }) {
   const signOut = async () => {
     if (supabase) await supabase.auth.signOut();
     setAdminLoggedIn(false);
+    setUser(null);
+    setShowAuthModal(false);
+    setShowMyBoxesModal(false);
     setIsMenuOpen(false);
   };
 
   return (
     <nav
-      className={`sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-rose-100 ${
+      className={`sticky top-0 z-40 backdrop-blur-md border-b border-rose-100 ${
         adminLoggedIn ? 'bg-rose-900 text-white' : 'bg-white/85 text-slate-900'
       }`}
     >
@@ -74,9 +83,25 @@ export default function Navbar({ onGoHome }) {
           </span>
         </div>
 
-        {/* Admin Menu (visible only to admin) */}
+        {/* Auth Modal Trigger */}
+        {showAuthModal ? (
+          <AuthModal onClose={() => setShowAuthModal(false)} />
+        ) : null}
+
+        {/* My Boxes Modal Trigger */}
+        {showMyBoxesModal ? (
+          <MyBoxesModal onClose={() => setShowMyBoxesModal(false)} />
+        ) : null}
+
+        {/* Admin Menu / My Boxes (visible only to admin) */}
         {adminLoggedIn ? (
           <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setShowMyBoxesModal(true)}
+              className="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 text-xs font-bold transition flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> My Boxes
+            </button>
             <button
               onClick={() => setIsMenuOpen(true)}
               className="p-2 rounded-lg hover:bg-white/10 transition"
@@ -85,41 +110,24 @@ export default function Navbar({ onGoHome }) {
               <Shield className="w-5 h-5" />
             </button>
             {isSupabaseConfigured ? (
-              <span className="text-white/80 text-xs">Admin</span>
+              <span className="text-white/80 text-xs hidden sm:inline">Admin</span>
             ) : (
-              <span className="text-white/80 text-xs">Demo</span>
+              <span className="text-white/80 text-xs hidden sm:inline">Demo</span>
             )}
           </div>
         ) : (
-          // Non-admin: Show login/signup links
+          // Non-admin: Show Sign In button
           <div className="flex items-center gap-2.5">
             <button
-              onClick={() => window.location.href = '/admin/signup'}
+              onClick={() => setShowAuthModal(true)}
               className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
             >
-              <Users className="w-3.5 h-3.5" /> Sign Up
-            </button>
-            <button
-              onClick={() => window.location.href = '/admin/login'}
-              className="px-4 py-2 rounded-full bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> Log In
+              <Users className="w-3.5 h-3.5" /> Sign In
             </button>
           </div>
         )}
 
-        {/* Admin Panel Dropdown */}
-        {adminLoggedIn && (
-          <div
-            id="admin-dropdown"
-            onClick={() => toggleMenu()}
-            className="hidden sm:flex items-center gap-1.5 text-white/80 text-sm"
-          >
-            <span>Admin</span>
-          </div>
-        )}
-
-        {/* Mobile Admin Menu */}
+        {/* Mobile Admin Menu Button */}
         {adminLoggedIn && (
           <button
             type="button"
@@ -133,97 +141,80 @@ export default function Navbar({ onGoHome }) {
       </div>
 
       {/* Admin Panel Overlay */}
-      {adminLoggedIn && (
+      {adminLoggedIn && isMenuOpen && (
         <div
-          className={`fixed inset-0 bg-black/40 z-50 opacity-0 transition-opacity duration-300 ${
-            isMenuOpen ? 'opacity-100' : 'opacity-0'
-          }`}
+          className="fixed inset-0 bg-black/40 z-50 transition-opacity"
           onClick={() => setIsMenuOpen(false)}
         />
       )}
 
       {/* Admin Panel Sidebar */}
-      {adminLoggedIn && (
+      {adminLoggedIn && isMenuOpen && (
         <aside
-          className={`fixed top-0 right-0 w-64 h-screen bg-white/95 shadow-2xl z-40 transform translate-x-full transition-transform duration-300 ${
-            isMenuOpen ? 'translate-x-0' : 'translate-x-full'
-          }`}
+          className="fixed top-0 right-0 w-72 h-screen bg-white shadow-2xl z-50 flex flex-col text-slate-900"
         >
-          <div className="p-6 border-b border-rose-100">
-            <h3 className="text-xl font-bold mb-4">Admin Panel</h3>
+          <div className="p-6 border-b border-rose-100 flex items-center justify-between">
+            <h3 className="text-xl font-bold">Admin Panel</h3>
+            <button
+              type="button"
+              onClick={() => setIsMenuOpen(false)}
+              className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+            >
+              &times;
+            </button>
+          </div>
+          <div className="p-6 border-b border-rose-100 bg-rose-50/50">
+            <p className="text-xs text-slate-500 mb-1">Signed in as</p>
+            <p className="text-sm font-semibold text-slate-800 truncate">{user?.email || 'Admin'}</p>
+          </div>
+          <nav className="p-4 space-y-2 flex-1 overflow-y-auto">
+            <button
+              onClick={() => {
+                setIsMenuOpen(false);
+                setShowMyBoxesModal(true);
+              }}
+              className="w-full text-left px-4 py-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-sm transition flex items-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" /> My Boxes Dashboard
+            </button>
+            <button
+              onClick={() => {
+                setIsMenuOpen(false);
+                window.location.href = '/admin/dashboard';
+              }}
+              className="w-full text-left px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition flex items-center gap-2"
+            >
+              <Shield className="w-4 h-4" /> Main Dashboard
+            </button>
+            <button
+              onClick={() => {
+                setIsMenuOpen(false);
+                window.location.href = '/admin/codes';
+              }}
+              className="w-full text-left px-4 py-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-sm transition flex items-center gap-2"
+            >
+              🔑 Premium Codes
+            </button>
+            <button
+              onClick={() => {
+                setIsMenuOpen(false);
+                window.location.href = '/admin/users';
+              }}
+              className="w-full text-left px-4 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold text-sm transition flex items-center gap-2"
+            >
+              👥 User Management
+            </button>
+          </nav>
+          <div className="p-4 border-t border-rose-100">
             <button
               type="button"
               onClick={signOut}
-              className="w-full text-left text-sm text-rose-500 mb-6 underline"
+              className="w-full px-4 py-3 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-sm transition flex items-center justify-center gap-2"
             >
-              Sign Out
+              <LogOut className="w-4 h-4" /> Sign Out
             </button>
           </div>
-          <nav className="p-3 space-y-2">
-            <button
-              onClick={() => window.location.href = '/admin/dashboard'}
-              className="w-full px-4 py-3 rounded-full bg-rose-600 hover:bg-rose-500 text-slate-950 font-medium text-sm transition"
-            >
-              Dashboard
-            </button>
-            <button
-              onClick={() => window.location.href = '/admin/codes'}
-              className="w-full px-4 py-3 rounded-full bg-amber-600 hover:bg-amber-500 text-slate-950 font-medium text-sm transition"
-            >
-              Premium Codes
-            </button>
-            <button
-              onClick={() => window.location.href = '/admin/users'}
-              className="w-full px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-medium text-sm transition"
-            >
-              Users
-            </button>
-          </nav>
         </aside>
-      )}
-
-      {/* Mobile Admin Panel */}
-      {adminLoggedIn && isMenuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40">
-        </div>
-      )}
-
-      {/* Mobile Admin Panel contents */}
-      {adminLoggedIn && isMenuOpen && (
-        <div
-          className="fixed top-0 right-0 w-72 h-screen bg-white/95 shadow-2xl z-40 max-h-screen overflow-y-auto"
-        >
-          <div className="p-6 border-b border-rose-100">
-            <h3 className="text-xl font-bold mb-4">Admin Panel</h3>
-            <button
-              type="button"
-              onClick={signOut}
-              className="w-full text-left text-sm text-rose-500 mb-6 underline"
-            >
-              Sign Out
-            </button>
-          </div>
-          <nav className="p-3 space-y-2">
-            <button
-              onClick={() => window.location.href = '/admin/dashboard'}
-              className="w-full px-4 py-3 rounded-full bg-rose-600 hover:bg-rose-500 text-slate-950 font-medium text-sm transition"
-            >
-              Dashboard
-            </button>
-            <button
-              onClick={() => window.location.href = '/admin/codes'}
-              className="w-full px-4 py-3 rounded-full bg-amber-600 hover:bg-amber-500 text-slate-950 font-medium text-sm transition"
-            >
-              Premium Codes
-            </button>
-            <button
-              onClick={() => window.location.href = '/admin/users'}
-              className="w-full px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-medium text-sm transition"
-            >
-              Users
-            </button>
-          </nav>
-        </div>
       )}
     </nav>
   );
