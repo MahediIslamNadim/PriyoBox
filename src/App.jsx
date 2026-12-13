@@ -5,18 +5,31 @@ import CardBuilder from './components/CardBuilder';
 import CardExperience from './components/CardExperience';
 import AdminDashboard from './components/AdminDashboard';
 import { TEMPLATES } from './data/templates';
-import { supabase } from './lib/supabase';
-import { useAuthState } from './lib/supabase';
+import { supabase, fetchSurprisePage, fetchTotalPagesCount, incrementPageViews } from './lib/supabase';
 
 function useAuth() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const { user: supabaseUser, setSupabaseUser, supabase } = useAuthState();
 
   useEffect(() => {
-    setUser(supabaseUser ?? null);
-    setLoading(false);
-  }, [supabaseUser]);
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
 
   return { user, loading };
 }
@@ -38,7 +51,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !supabase) {
       setIsAdmin(false);
       return;
     }

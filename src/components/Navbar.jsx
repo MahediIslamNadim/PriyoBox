@@ -1,41 +1,40 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, Database, Shield, Users, LogOut } from 'lucide-react';
-import { isSupabaseConfigured, checkPremiumStatus, validatePremiumCode } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 export default function Navbar({ onGoHome }) {
-  const { user, supabase } = useAuthState();
+  const [user, setUser] = useState(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [adminLoggedIn, setAdminLoggedIn] = useState(false);
-  const [adminUser, setAdminUser] = useState(null);
 
   useEffect(() => {
+    if (!supabase) return;
+
     supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
       if (session?.user?.email?.endsWith('@priyobox.com')) {
         setAdminLoggedIn(true);
-        setAdminUser(session.user);
       }
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
       if (session?.user?.email?.endsWith('@priyobox.com')) {
         setAdminLoggedIn(true);
-        setAdminUser(session.user);
       } else {
         setAdminLoggedIn(false);
-        setAdminUser(null);
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [supabase]);
+  }, []);
 
   const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
   const signOut = async () => {
-    await supabase.auth.signOut();
+    if (supabase) await supabase.auth.signOut();
     setAdminLoggedIn(false);
-    setAdminUser(null);
     setIsMenuOpen(false);
   };
 
@@ -183,14 +182,13 @@ export default function Navbar({ onGoHome }) {
         </aside>
       )}
 
-      {/* Mobile Menu */}
+      {/* Mobile Admin Panel */}
       {adminLoggedIn && isMenuOpen && (
         <div className="fixed inset-0 z-50 bg-black/40">
-          {/* Overlay already rendered above */}
         </div>
       )}
 
-      {/* Mobile Admin Panel */}
+      {/* Mobile Admin Panel contents */}
       {adminLoggedIn && isMenuOpen && (
         <div
           className="fixed top-0 right-0 w-72 h-screen bg-white/95 shadow-2xl z-40 max-h-screen overflow-y-auto"
@@ -229,29 +227,4 @@ export default function Navbar({ onGoHome }) {
       )}
     </nav>
   );
-}
-
-// Auth state hook
-function useAuthState() {
-  const [user, setUser] = useState(null);
-  const [supabase, setSupabase] = useState(null);
-
-  useEffect(() => {
-    const { supabase: ss } = require('../lib/supabase');
-    setSupabase(ss);
-
-    ss.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-    });
-
-    const {
-      data: { subscription },
-    } = ss.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  return { user, supabase };
 }

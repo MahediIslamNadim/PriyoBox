@@ -89,13 +89,22 @@ export async function createSurprisePage(templateId, cardData, mediaPaths = [], 
     return { slug, expiresAt, mode: 'local' };
   }
 
+  // Try to get current authenticated user to attach user_id
+  let userId = null;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    userId = user?.id || null;
+  } catch (e) {
+    console.error('Get user error:', e);
+  }
+
   const { error } = await supabase
     .from('pages')
-    .insert([{ slug, template_id: templateId, data: cardData, media_paths: mediaPaths, expires_at: expiresAt }]);
+    .insert([{ slug, template_id: templateId, data: cardData, media_paths: mediaPaths, expires_at: expiresAt, user_id: userId }]);
 
   if (error) throw error;
   recordCreationForRateLimit();
-  return { slug, expiresAt, mode: 'supabase' };
+  return { slug, expiresAt, mode: 'supabase', userId };
 }
 
 export async function fetchSurprisePage(slug) {
@@ -216,4 +225,94 @@ export function useAuthState() {
   }, []);
 
   return { user: user, setUser, supabase };
+}
+
+export async function createUserProfile(userId) {
+  if (!isSupabaseConfigured) {
+    return { error: null };
+  }
+  try {
+    const { error } = await supabase
+      .from('user_profiles')
+      .insert({ id: userId, role: 'user' });
+    return { error };
+  } catch (e) {
+    // Ignore duplicate key errors (user_profile already exists)
+    if (e?.code === '23505') {
+      return { error: null };
+    }
+    throw e;
+  }
+}
+
+export async function fetchMyPages(userId) {
+  if (!isSupabaseConfigured) {
+    return [];
+  }
+  try {
+    const { data, error } = await supabase
+      .from('pages')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  } catch (e) {
+    console.error('Fetch my pages error:', e);
+    return [];
+  }
+}
+
+export async function deleteMyPage(pageId) {
+  if (!isSupabaseConfigured) {
+    return { error: 'Supabase not configured' };
+  }
+  try {
+    const { error } = await supabase
+      .from('pages')
+      .delete()
+      .eq('id', pageId);
+    if (error) throw error;
+    return { error: null };
+  } catch (e) {
+    console.error('Delete page error:', e);
+    return { error: e.message ?? 'Failed to delete page' };
+  }
+}
+
+export async function fetchUserProfile(userId) {
+  if (!isSupabaseConfigured) {
+    return null;
+  }
+  try {
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+    if (error) throw error;
+    return data || null;
+  } catch (e) {
+    console.error('Fetch user profile error:', e);
+    return null;
+  }
+}
+
+export async function updateUserPremiumStatus(userId, isPremium, premiumExpiresAt) {
+  if (!isSupabaseConfigured) {
+    return { error: null };
+  }
+  try {
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({
+        is_premium: isPremium,
+        premium_expires_at: premiumExpiresAt
+      })
+      .eq('id', userId);
+    return { error };
+  } catch (e) {
+    console.error('Update premium status error:', e);
+    return { error: e.message ?? 'Failed to update premium status' };
+  }
 }

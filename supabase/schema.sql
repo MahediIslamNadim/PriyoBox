@@ -73,7 +73,28 @@ alter table public.user_profiles enable row level security;
 alter table public.premium_codes enable row level security;
 alter table public.payment_requests enable row level security;
 
--- 6. RLS policies for user_profiles
+-- 6. SECURITY DEFINER RPC function: public.handle_new_user
+-- Automatically creates a user_profile row when a new user is created in auth.users
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.user_profiles (id, role)
+  values (NEW.id, 'user');
+  return NEW;
+end;
+$$;
+
+-- 7. Trigger: Create user_profile on new auth user
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 8. RLS policies for user_profiles
 drop policy if exists "Users read own profile" on public.user_profiles;
 create policy "Users read own profile"
   on public.user_profiles for select
@@ -281,7 +302,23 @@ begin
 end;
 $$;
 
--- 14. RLS policies for storage buckets
+-- 14. RLS policies for pages
+drop policy if exists "Users can delete their own pages" on public.pages;
+create policy "Users can delete their own pages"
+  on public.pages for delete
+  using (auth.uid() = user_id);
+
+create policy "Users can update their own pages" on public.pages;
+create policy "Users can update their own pages"
+  on public.pages for update
+  using (auth.uid() = user_id);
+
+drop policy if exists "Auth users read their own pages" on public.pages;
+create policy "Auth users read their own pages"
+  on public.pages for select
+  using (auth.role() = 'authenticated' and user_id = auth.uid());
+
+-- 15. RLS policies for storage buckets
 -- card-media bucket: public read, authenticated upload
 drop policy if exists "Public read card-media" on storage.objects;
 create policy "Public read card-media"
