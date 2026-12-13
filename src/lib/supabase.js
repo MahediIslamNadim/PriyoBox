@@ -125,10 +125,9 @@ export async function fetchSurprisePage(slug) {
 export async function incrementPageViews(slug) {
   if (!isSupabaseConfigured || !slug) return;
   try {
-    const { data } = await supabase.from('pages').select('views').eq('slug', slug).single();
-    if (data) {
-      await supabase.from('pages').update({ views: (data.views || 0) + 1 }).eq('slug', slug);
-    }
+    // Use RPC for safe view increment via SECURITY DEFINER function
+    const { error } = await supabase.rpc('public.increment_page_views', { slug_param: slug });
+    if (error) console.error('View increment error:', error);
   } catch (e) {}
 }
 
@@ -195,4 +194,26 @@ export async function checkPremiumStatus(userId) {
   // For now, check if any pages are marked premium
   // In a full implementation, you'd have a user_profiles table
   return { isPremium: !!userPages?.is_premium, mode: 'supabase' };
+}
+
+export function useAuthState() {
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    // Check auth state on mount
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+    });
+
+    // Listen for auth changes
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  return { user: user, setUser, supabase };
 }

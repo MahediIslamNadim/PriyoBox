@@ -209,7 +209,7 @@ export default function AdminDashboard({ onClose }) {
     }
   }
 
-  if (user?.user_metadata?.isPremium === false && user?.email?.endsWith('@admin.tinypages.com') !== true) {
+  if (user?.user_metadata?.isPremium === false && !user?.user_profiles?.role?.includes('admin')) {
     if (loading) {
       return (
         <div className="min-h-screen bg-gray-900 text-white p-6">

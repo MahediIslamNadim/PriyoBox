@@ -3,31 +3,20 @@ import Navbar from './components/Navbar';
 import TemplateGallery from './components/TemplateGallery';
 import CardBuilder from './components/CardBuilder';
 import CardExperience from './components/CardExperience';
-import AdminPanel from './components/AdminPanel';
 import AdminDashboard from './components/AdminDashboard';
 import { TEMPLATES } from './data/templates';
-import { fetchSurprisePage, fetchTotalPagesCount, incrementPageViews } from './lib/supabase';
+import { supabase } from './lib/supabase';
+import { useAuthState } from './lib/supabase';
 
 function useAuth() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { user: supabaseUser, setSupabaseUser, supabase } = useAuthState();
 
   useEffect(() => {
-    const supabase = require('../lib/supabase').supabase;
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
+    setUser(supabaseUser ?? null);
+    setLoading(false);
+  }, [supabaseUser]);
 
   return { user, loading };
 }
@@ -45,8 +34,27 @@ export default function App() {
   const [expiredNotice, setExpiredNotice] = useState(false);
   const [notFoundNotice, setNotFoundNotice] = useState(false);
 
-  // Admin check - admin email domain
-  const isAdmin = user?.email?.endsWith('@admin.tinypages.com') || false;
+  // Admin check - determine from user_profiles role via safe query
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setIsAdmin(false);
+      return;
+    }
+    // Safe check: verify admin role from user_profiles table
+    supabase
+      .from('user_profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single()
+      .then(({ data }) => {
+        setIsAdmin(data?.role === 'admin' || false);
+      })
+      .catch(() => {
+        setIsAdmin(false);
+      });
+  }, [user]);
 
   useEffect(() => {
     if (!initialSlug) {
@@ -120,12 +128,12 @@ export default function App() {
     );
   }
 
-  // Admin routes handling
+  // Admin routes handling - use isAdmin from user_profiles.role
   if (initialSlug === 'admin') {
     return (
       <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
         <Navbar onGoHome={() => { window.history.replaceState({}, '', '/'); setView('gallery'); }} />
-        <AdminPanel onClose={() => setIsMenuOpen(false)} />
+        <AdminDashboard onClose={() => setIsMenuOpen(false)} />
       </div>
     );
   }
