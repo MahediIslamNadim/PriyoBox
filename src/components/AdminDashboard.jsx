@@ -31,6 +31,7 @@ export default function AdminDashboard({ onClose }) {
   const [overviewData, setOverviewData] = useState(null);
   const [usersList, setUsersList] = useState([]);
   const [premiumCodes, setPremiumCodes] = useState([]);
+  const [paymentRequests, setPaymentRequests] = useState([]);
   const [codeForm, setCodeForm] = useState({ code: '', action: 'create' });
   const [message, setMessage] = useState(null);
 
@@ -41,7 +42,41 @@ export default function AdminDashboard({ onClose }) {
     loadOverview();
     loadUsers();
     loadCodes();
+    loadPaymentRequests();
   }, []);
+
+  async function loadPaymentRequests() {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase
+        .from('payment_requests')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setPaymentRequests(data || []);
+    } catch (err) {
+      console.error('Load payment requests error:', err);
+      setMessage({ type: 'error', text: 'Failed to load payment requests' });
+    }
+  }
+
+  async function handlePaymentApproval(requestId, approve, note) {
+    if (!supabase) return;
+    try {
+      setMessage({ type: 'info', text: `Processing payment request: ${approve ? 'Approving' : 'Rejecting'}...` });
+      const { error } = await supabase.rpc('approve_payment_request', {
+        request_id: requestId,
+        approve: approve,
+        note: note
+      });
+      if (error) throw error;
+      setMessage({ type: 'success', text: `Payment request ${approve ? 'approved' : 'rejected'} successfully!` });
+      await loadPaymentRequests();
+    } catch (err) {
+      console.error('Handle payment approval error:', err);
+      setMessage({ type: 'error', text: `Failed to ${approve ? 'approve' : 'reject'} payment request: ${err.message}` });
+    }
+  }
 
   async function loadOverview() {
     try {
@@ -176,7 +211,6 @@ export default function AdminDashboard({ onClose }) {
 
   async function deleteCode(codeId) {
     if (!confirm('Delete this premium code?')) return;
-
     try {
       const { error } = await supabase
         .from('premium_codes')
@@ -191,6 +225,13 @@ export default function AdminDashboard({ onClose }) {
       setMessage({ type: 'error', text: 'Failed to delete code' });
     }
   }
+
+  async function confirmPaymentApproval(requestId, approve, note) {
+    if (!confirm(`Are you sure you want to ${approve ? 'APPROVE' : 'REJECT'} this payment request? This will permanently change the user's premium status.`)) return;
+    await handlePaymentApproval(requestId, approve, note);
+  }
+
+  const filteredPaymentRequests = paymentRequests.filter(req => req.status === paymentFilter);
 
   async function togglePremium(userId, currentStatus) {
     try {
@@ -355,6 +396,114 @@ export default function AdminDashboard({ onClose }) {
                       </button>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Payments Tab */}
+          {selectedTab === 'payments' && (
+            <div className="space-y-6">
+              <h3 className="text-lg font-medium mb-4">Payment Requests Management</h3>
+
+              {/* Filter */}
+              <div className="bg-white/10 rounded-lg p-4 border border-white/20">
+                <div className="flex flex-wrap gap-2">
+                  {['pending', 'approved', 'rejected'].map(status => (
+                    <button
+                      key={status}
+                      onClick={() => setPaymentFilter(status)}
+                      className={`px-4 py-2 rounded-full text-sm font-medium transition ${
+                        paymentFilter === status
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-white/10 text-white/70 hover:bg-white/20'
+                      }`}
+                    >
+                      {status.charAt(0).toUpperCase() + status.slice(1)} ({paymentRequests.filter(r => r.status === status).length})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Payment Requests List */}
+              {filteredPaymentRequests.length > 0 ? (
+                <div className="space-y-4">
+                  {filteredPaymentRequests.map((req) => (
+                    <div key={req.id} className={`bg-white/10 rounded-lg p-6 border border-white/20 ${
+                      req.status === 'pending' ? 'border-amber-500/50' :
+                      req.status === 'approved' ? 'border-emerald-500/50' : 'border-rose-500/50'
+                    }`}>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                        <div>
+                          <p className="text-white/60 text-sm">Transaction ID</p>
+                          <p className="font-mono text-amber-400 text-sm">{req.trx_id}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Sender Number</p>
+                          <p className="text-sm">{req.sender_number}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Plan</p>
+                          <p className="text-sm font-medium">{req.plan.replace('_', ' ').toUpperCase()}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Amount</p>
+                          <p className="text-sm font-bold">৳{req.amount_bdt}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Payment Method</p>
+                          <p className="text-sm">{req.method}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Created</p>
+                          <p className="text-sm">{new Date(req.created_at).toLocaleString()}</p>
+                        </div>
+                        <div>
+                          <p className="text-white/60 text-sm">Status</p>
+                          <span className={`inline-block px-2 py-1 rounded text-xs font-medium ${
+                            req.status === 'pending' ? 'bg-amber-500/20 text-amber-400' :
+                            req.status === 'approved' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                          }`}
+                          >
+                            {req.status.toUpperCase()}
+                          </span>
+                        </div>
+                      </div>
+
+                      {req.admin_note && (
+                        <div className="mb-4 p-3 bg-white/5 rounded border-l-4 border-slate-400">
+                          <p className="text-white/60 text-xs">Admin Note</p>
+                          <p className="text-sm italic">{req.admin_note}</p>
+                        </div>
+                      )}
+
+                      {req.status === 'pending' && (
+                        <div className="flex gap-3 mt-4">
+                          <button
+                            onClick={() => confirmPaymentApproval(req.id, true, '')}
+                            className="px-4 py-2 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 font-medium text-sm transition"
+                          >
+                            ✅ Approve
+                          </button>
+                          <button
+                            onClick={() => {
+                              const note = prompt('Enter rejection note (optional):');
+                              if (note !== null) {
+                                confirmPaymentApproval(req.id, false, note || '');
+                              }
+                            }}
+                            className="px-4 py-2 rounded bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 font-medium text-sm transition"
+                          >
+                            ❌ Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-white/10 rounded-lg p-12 border border-white/20 text-center">
+                  <p className="text-white/50 text-lg">No {paymentFilter} payment requests found</p>
                 </div>
               )}
             </div>

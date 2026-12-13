@@ -349,6 +349,92 @@ create policy "Service role manage premium codes bucket"
 --   $$ delete from public.pages where expires_at < now(); $$
 -- );
 
+-- 17. Create payment_requests table for manual payment processing
+create table if not exists public.payment_requests (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid references auth.users on delete cascade not null,
+    user_email text,
+    plan text not null check (plan in ('pro_monthly', 'pro_yearly')),
+    amount_bdt integer not null,
+    method text not null check (method in ('bkash', 'nagad', 'bangla_qr')),
+    sender_number text not null,
+    trx_id text unique not null,
+    status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+    admin_note text,
+    reviewed_by uuid references auth.users,
+    reviewed_at timestamptz,
+    created_at timestamptz default timezone('utc'::text, now()) not null
+);
+
+-- 18. Enable RLS on payment_requests
+alter table public.payment_requests enable row level security;
+
+-- RLS policies for payment_requests
+-- Users can insert their own payment requests and view their own
+create policy "Users can insert payment requests" on public.payment_requests
+    for insert with check (auth.uid() = user_id);
+
+create policy "Users can view their payment requests" on public.payment_requests
+    for select using (auth.uid() = user_id);
+
+-- Admins can view all payment requests
+create policy "Admins can view all payment requests" on public.payment_requests
+    for select using (public.is_admin());
+
+-- 19. Create SECURITY DEFINER function to approve/reject payment requests
+create or replace function public.approve_payment_request(
+    request_id uuid,
+    approve boolean,
+    note text default null
+) returns void as $$
+declare
+    p_record record;
+    new_expiry timestamptz;
+begin
+    -- Check if caller is admin
+    if not public.is_admin() then
+        raise exception 'Only admins can approve payment requests';
+    end if;
+
+    -- Get the payment request
+    select * into p_record
+    from public.payment_requests
+    where id = request_id;
+
+    if not found then
+        raise exception 'Payment request not found';
+    end if;
+
+    -- Update payment request status
+    update public.payment_requests
+    set
+        status = approve ? 'approved' : 'rejected',
+        admin_note = note,
+        reviewed_by = auth.uid(),
+        reviewed_at = now()
+    where id = request_id;
+
+    -- If approved, update user's premium status
+    if approve then
+        -- Calculate expiry based on plan
+        if p_record.plan = 'pro_monthly' then
+            new_expiry := now() + interval '30 days';
+        else -- pro_yearly
+            new_expiry := now() + interval '365 days';
+        end if;
+
+        -- Update user profile
+        insert into public.user_profiles (id, is_premium, premium_expires_at)
+        values (p_record.user_id, true, new_expiry)
+        on conflict (id)
+        do update set
+            is_premium = true,
+            premium_expires_at = new_expiry,
+            updated_at = now();
+    end if;
+end;
+$$ language plpgsql security definer;
+
 -- 15. Also update existing pages table to add user_id column if not exists
 -- (Run this if upgrading from an older schema)
 alter table public.pages add column if not exists user_id uuid references auth.users on delete set null;

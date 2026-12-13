@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Database, Shield, Users, LogOut } from 'lucide-react';
+import { Sparkles, Database, Shield, Users, LogOut, Crown } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import AuthModal from './AuthModal';
 import MyBoxesModal from './MyBoxesModal';
+import UpgradeModal from './UpgradeModal';
 
 export default function Navbar({ onGoHome }) {
   const [user, setUser] = useState(null);
@@ -10,6 +11,7 @@ export default function Navbar({ onGoHome }) {
   const [adminLoggedIn, setAdminLoggedIn] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showMyBoxesModal, setShowMyBoxesModal] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -44,7 +46,15 @@ export default function Navbar({ onGoHome }) {
     setUser(null);
     setShowAuthModal(false);
     setShowMyBoxesModal(false);
+    setShowUpgradeModal(false);
     setIsMenuOpen(false);
+  };
+
+  const handleUpgradeSuccess = () => {
+    // Refresh user profile to show updated status
+    if (supabase && user) {
+      supabase.auth.refreshSession();
+    }
   };
 
   return (
@@ -83,15 +93,10 @@ export default function Navbar({ onGoHome }) {
           </span>
         </div>
 
-        {/* Auth Modal Trigger */}
-        {showAuthModal ? (
-          <AuthModal onClose={() => setShowAuthModal(false)} />
-        ) : null}
-
-        {/* My Boxes Modal Trigger */}
-        {showMyBoxesModal ? (
-          <MyBoxesModal onClose={() => setShowMyBoxesModal(false)} />
-        ) : null}
+        {/* Modals */}
+        {showAuthModal && <AuthModal onClose={() => setShowAuthModal(false)} />}
+        {showMyBoxesModal && <MyBoxesModal onClose={() => setShowMyBoxesModal(false)} />}
+        {showUpgradeModal && <UpgradeModal onClose={() => setShowUpgradeModal(false)} onUpgradeSuccess={handleUpgradeSuccess} />}
 
         {/* Admin Menu / My Boxes (visible only to admin) */}
         {adminLoggedIn ? (
@@ -115,16 +120,33 @@ export default function Navbar({ onGoHome }) {
               <span className="text-white/80 text-xs hidden sm:inline">Demo</span>
             )}
           </div>
-        ) : (
+) : (
           // Non-admin: Show Sign In button
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => setShowAuthModal(true)}
-              className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
-            >
-              <Users className="w-3.5 h-3.5" /> Sign In
-            </button>
-          </div>
+          user === null ? (
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
+              >
+                <Users className="w-3.5 h-3.5" /> Sign In
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setShowUpgradeModal(true)}
+                className="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-medium hover:bg-emerald-200 transition"
+              >
+                <Crown className="w-3.5 h-3.5 mr-1" /> Upgrade Pro
+              </button>
+              <button
+                onClick={() => setShowAuthModal(true)}
+                className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
+              >
+                <Users className="w-3.5 h-3.5" /> Sign In
+              </button>
+            </div>
+          )
         )}
 
         {/* Mobile Admin Menu Button */}
