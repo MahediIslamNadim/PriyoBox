@@ -3,34 +3,8 @@ import { ArrowLeft, Eye, Sparkles, Upload, Mic, Video, Loader2, Copy, Check, Squ
 import { QRCodeSVG } from 'qrcode.react';
 import { createSurprisePage, uploadMediaFile, isSupabaseConfigured, MEDIA_LIMITS, checkRateLimit } from '../lib/supabase';
 import { THEMES } from '../data/templates';
-import { supabase } from '../lib/supabase';
 
-function CardBuilder({ template, onBack, onPreviewData }) {
-  const [user, setUser] = useState(null);
-  const [isPro, setIsPro] = useState(false);
-
-  useEffect(() => {
-    const checkProStatus = async () => {
-      if (!supabase || !user) return;
-      const { data: profile } = await supabase
-        .from('user_profiles')
-        .select('is_premium, premium_expires_at')
-        .eq('id', user.id)
-        .single();
-      setIsPro(!!(profile?.is_premium && profile?.premium_expires_at > new Date()));
-    };
-    checkProStatus();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-      checkProStatus();
-    });
-    return () => subscription.unsubscribe();
-  }, [user, supabase]);
-
-  // ... rest of the component
+async function compressImage(file, maxDim = 1400) {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
