@@ -21,6 +21,7 @@ import {
 export default function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [authReady, setAuthReady] = useState(!supabase);
   const [userPages, setUserPages] = useState([]);
   const [loadingPages, setLoadingPages] = useState(false);
 
@@ -69,14 +70,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       const currentUser = session?.user ?? null;
       setUser(currentUser);
       if (currentUser) {
-        refreshProfile(currentUser.id);
+        await refreshProfile(currentUser.id);
       }
+      setAuthReady(true);
     });
 
     const {
@@ -198,7 +203,58 @@ export default function App() {
     );
   }
 
-  if (!isRecipientMode && view === 'admin' && isAdmin) {
+  if (!isRecipientMode && view === 'admin') {
+    if (!authReady) {
+      return (
+        <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-slate-950 text-white p-6">
+          <div className="text-3xl mb-3 animate-spin">⚙️</div>
+          <p className="text-sm text-white/75">Checking admin access...</p>
+        </div>
+      );
+    }
+
+    if (!isAdmin) {
+      return (
+        <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
+          <div className="text-4xl mb-3">🔒</div>
+          <h1 className="text-xl font-bold mb-2">Admin Access Required</h1>
+          <p className="text-xs text-white/70 max-w-xs mb-5">
+            {user
+              ? 'Your account does not have admin permissions.'
+              : 'Please sign in with an admin account to view this page.'}
+          </p>
+          <div className="flex gap-3">
+            {!user && (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition"
+              >
+                Sign In
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleGoHome}
+              className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
+            >
+              Back to Home
+            </button>
+          </div>
+          {showAuthModal && (
+            <AuthModal
+              user={user}
+              isAdmin={isAdmin}
+              isPro={isPro}
+              onClose={() => setShowAuthModal(false)}
+              onOpenMyBoxes={handleOpenMyBoxes}
+              onSignOut={handleSignOut}
+            />
+          )}
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
         <Navbar

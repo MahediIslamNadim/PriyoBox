@@ -1243,10 +1243,14 @@ export default function CardExperience({ data, isRecipient = false, onCreateOwn 
             <div className="fade-slide-up w-full flex flex-col items-center">
               {!giftOpened ? (
                 <div className="flex flex-col items-center">
-                  <p className="text-xs uppercase tracking-[0.2em] text-amber-200 font-bold mb-1">Happy Birthday</p>
+                  <p className="text-xs uppercase tracking-[0.2em] text-amber-200 font-bold mb-1">
+                    {data.customTitle || (isBn ? 'শুভ জন্মদিন' : 'A Special Gift')}
+                  </p>
                   <h2 className="serif-luxury text-4xl font-bold mb-3">{data.recipient}!</h2>
                   <p className="handwritten text-xl text-white/90 mb-8 max-w-xs">
-                    Happy birthday to you, {data.recipient}! 🎂 Here, this is your gift. 🎁
+                    {isBn
+                      ? `${data.recipient}, তোমার জন্য একটা ছোট্ট উপহার! 🎁`
+                      : `For you, ${data.recipient}! Here is your surprise gift. 🎁`}
                   </p>
                   <button
                     type="button"

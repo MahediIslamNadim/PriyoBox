@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Eye, Sparkles, Upload, Mic, Video, Loader2, Copy, Check, Square, Crown, Lock } from 'lucide-react';
+import { ArrowLeft, Eye, Sparkles, Upload, Mic, Video, Loader2, Copy, Check, Square, Crown, Lock, AlertCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { createSurprisePage, uploadMediaFile, isSupabaseConfigured, MEDIA_LIMITS, checkRateLimit } from '../lib/supabase';
 import { THEMES } from '../data/templates';
@@ -7,8 +7,10 @@ import { THEMES } from '../data/templates';
 async function compressImage(file, maxDim = 1400) {
   return new Promise((resolve) => {
     const reader = new FileReader();
+    reader.onerror = () => resolve(file);
     reader.onload = (ev) => {
       const img = new Image();
+      img.onerror = () => resolve(file);
       img.onload = () => {
         const canvas = document.createElement('canvas');
         let w = img.width;
@@ -25,9 +27,17 @@ async function compressImage(file, maxDim = 1400) {
         canvas.width = w;
         canvas.height = h;
         canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-        canvas.toBlob((blob) => {
-          resolve(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
-        }, 'image/jpeg', 0.82);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            resolve(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.82
+        );
       };
       img.src = ev.target.result;
     };
@@ -38,6 +48,7 @@ async function compressImage(file, maxDim = 1400) {
 export default function CardBuilder({ template, user, isPro = false, onOpenUpgrade, onBack, onPreviewData }) {
   const [form, setForm] = useState(() => structuredClone(template.defaults));
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [shareSlug, setShareSlug] = useState('');
   const [copied, setCopied] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(null);
@@ -55,6 +66,7 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
 
   const handlePhotoUpload = async (idx, file) => {
     if (!file) return;
+    setErrorMsg('');
     if (!isPro && idx >= maxFreePhotos) {
       onOpenUpgrade?.();
       return;
@@ -63,7 +75,7 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
     try {
       const compressed = await compressImage(file);
       if (compressed.size > MEDIA_LIMITS.maxPhotoBytes) {
-        alert('Photo too large (max 10 MB).');
+        setErrorMsg('Photo too large (max 10 MB).');
         return;
       }
       const { url, path } = await uploadMediaFile(compressed, 'photos');
@@ -74,7 +86,7 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
         return next;
       });
     } catch (err) {
-      alert('Photo upload failed: ' + err.message);
+      setErrorMsg('Photo upload failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setUploadingPhoto(null);
     }
@@ -82,6 +94,7 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
 
   const handleVoiceUpload = async (file) => {
     if (!file) return;
+    setErrorMsg('');
     if (!isPro) {
       onOpenUpgrade?.();
       return;
@@ -89,20 +102,21 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
     setUploadingVoice(true);
     try {
       if (file.size > MEDIA_LIMITS.maxVoiceBytes) {
-        alert('Audio too large (max 10 MB).');
+        setErrorMsg('Audio too large (max 10 MB).');
         return;
       }
       const { url, path } = await uploadMediaFile(file, 'voices');
       if (path) setMediaPaths((m) => [...m, path]);
       setForm((prev) => ({ ...prev, voiceUrl: url }));
     } catch (err) {
-      alert('Audio upload failed: ' + err.message);
+      setErrorMsg('Audio upload failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setUploadingVoice(false);
     }
   };
 
   const toggleRecording = async () => {
+    setErrorMsg('');
     if (!isPro) {
       onOpenUpgrade?.();
       return;
@@ -135,18 +149,19 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
         }
       }, 90000);
     } catch {
-      alert('Microphone access denied. Please upload an audio file instead.');
+      setErrorMsg('Microphone access denied. Please upload an audio file instead.');
     }
   };
 
   const handleVideoUpload = async (file) => {
     if (!file) return;
+    setErrorMsg('');
     if (!isPro) {
       onOpenUpgrade?.();
       return;
     }
     if (file.size > MEDIA_LIMITS.maxVideoBytes) {
-      alert('Video too large! Maximum allowed size is 70 MB.');
+      setErrorMsg('Video too large! Maximum allowed size is 70 MB.');
       return;
     }
     setUploadingVideo(true);
@@ -155,17 +170,18 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
       if (path) setMediaPaths((m) => [...m, path]);
       setForm((prev) => ({ ...prev, videoUrl: url }));
     } catch (err) {
-      alert('Video upload failed: ' + err.message);
+      setErrorMsg('Video upload failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setUploadingVideo(false);
     }
   };
 
   const handleCreatePage = async () => {
+    setErrorMsg('');
     if (!isPro) {
       const limit = checkRateLimit();
       if (!limit.allowed) {
-        alert('Free limit reached: Maximum 3 cards per hour. Upgrade to Pro for unlimited cards!');
+        setErrorMsg('Free limit reached: Maximum 3 cards per hour. Upgrade to Pro for unlimited cards!');
         onOpenUpgrade?.();
         return;
       }
@@ -177,7 +193,11 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
       const res = await createSurprisePage(template.id, form, mediaPaths, effectiveHours, effectiveSlug, isPro);
       setShareSlug(res.slug);
     } catch (err) {
-      alert('Error creating page: ' + err.message);
+      if (err?.code === '23505') {
+        setErrorMsg('This custom link name is already taken. Please choose another.');
+      } else {
+        setErrorMsg('Error creating page: ' + (err?.message || 'Please try again.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -573,6 +593,13 @@ export default function CardBuilder({ template, user, isPro = false, onOpenUpgra
             {isPro && <option value={8760}>365 Days (Pro)</option>}
           </select>
         </div>
+
+        {errorMsg && (
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* Actions */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
