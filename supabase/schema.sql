@@ -24,6 +24,14 @@ create table if not exists public.pages (
   user_id uuid references auth.users on delete set null
 );
 
+-- Ensure columns exist on older schemas (must be before RLS policies)
+alter table public.pages add column if not exists media_paths text[] not null default '{}';
+alter table public.pages add column if not exists expires_at timestamp with time zone default (timezone('utc'::text, now()) + interval '7 days') not null;
+alter table public.pages add column if not exists is_premium boolean not null default false;
+alter table public.pages add column if not exists premium_expires_at timestamp with time zone;
+alter table public.pages add column if not exists premium_code text;
+alter table public.pages add column if not exists user_id uuid references auth.users on delete set null;
+
 -- 2. Enable indexes on pages
 create index if not exists pages_slug_idx on public.pages (slug);
 create index if not exists pages_expires_idx on public.pages (expires_at);
@@ -91,6 +99,23 @@ begin
   insert into public.user_profiles (id, role)
   values (NEW.id, 'user');
   return NEW;
+end;
+$$;
+
+-- 11. SECURITY DEFINER RPC function: public.is_admin
+-- Checks if current user is admin via user_profiles table
+create or replace function public.is_admin()
+returns boolean
+language plpgsql
+set search_path = public
+security definer
+as $$
+begin
+  return exists (
+    select 1 from public.user_profiles
+    where id = auth.uid()
+    and role = 'admin'
+  );
 end;
 $$;
 
@@ -236,22 +261,6 @@ begin
 end;
 $$;
 
--- 11. SECURITY DEFINER RPC function: public.is_admin
--- Checks if current user is admin via user_profiles table
-create or replace function public.is_admin()
-returns boolean
-language plpgsql
-set search_path = public
-security definer
-as $$
-begin
-  return exists (
-    select 1 from public.user_profiles
-    where id = auth.uid()
-    and role = 'admin'
-  );
-end;
-$$;
 
 -- 12. SECURITY DEFINER RPC function: public.get_user_premium_status
 -- Gets premium status for a user (can be called with user_id or current user)
