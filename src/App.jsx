@@ -1,12 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import TemplateGallery from './components/TemplateGallery';
-import CardBuilder from './components/CardBuilder';
-import CardExperience from './components/CardExperience';
-import AdminDashboard from './components/AdminDashboard';
-import AuthModal from './components/AuthModal';
-import MyBoxesModal from './components/MyBoxesModal';
-import UpgradeModal from './components/UpgradeModal';
+import ErrorBoundary from './components/ErrorBoundary';
 import { TEMPLATES } from './data/templates';
 import {
   supabase,
@@ -17,6 +12,22 @@ import {
   fetchMyPages,
   isProfilePro,
 } from './lib/supabase';
+
+const CardBuilder = lazy(() => import('./components/CardBuilder'));
+const CardExperience = lazy(() => import('./components/CardExperience'));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const MyBoxesModal = lazy(() => import('./components/MyBoxesModal'));
+const UpgradeModal = lazy(() => import('./components/UpgradeModal'));
+
+function PageLoader({ label = 'Loading...' }) {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
+      <div className="text-3xl mb-2 animate-bounce">🎁</div>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+    </div>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -215,33 +226,159 @@ export default function App() {
 
     if (!isAdmin) {
       return (
-        <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
-          <div className="text-4xl mb-3">🔒</div>
-          <h1 className="text-xl font-bold mb-2">Admin Access Required</h1>
-          <p className="text-xs text-white/70 max-w-xs mb-5">
-            {user
-              ? 'Your account does not have admin permissions.'
-              : 'Please sign in with an admin account to view this page.'}
-          </p>
-          <div className="flex gap-3">
-            {!user && (
+        <ErrorBoundary>
+          <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center">
+            <div className="text-4xl mb-3">🔒</div>
+            <h1 className="text-xl font-bold mb-2">Admin Access Required</h1>
+            <p className="text-xs text-white/70 max-w-xs mb-5">
+              {user
+                ? 'Your account does not have admin permissions.'
+                : 'Please sign in with an admin account to view this page.'}
+            </p>
+            <div className="flex gap-3">
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => setShowAuthModal(true)}
+                  className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition"
+                >
+                  Sign In
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setShowAuthModal(true)}
-                className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition"
+                onClick={handleGoHome}
+                className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
               >
-                Sign In
+                Back to Home
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleGoHome}
-              className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
-            >
-              Back to Home
-            </button>
+            </div>
+            <Suspense fallback={null}>
+              {showAuthModal && (
+                <AuthModal
+                  user={user}
+                  isAdmin={isAdmin}
+                  isPro={isPro}
+                  onClose={() => setShowAuthModal(false)}
+                  onOpenMyBoxes={handleOpenMyBoxes}
+                  onSignOut={handleSignOut}
+                />
+              )}
+            </Suspense>
           </div>
-          {showAuthModal && (
+        </ErrorBoundary>
+      );
+    }
+
+    return (
+      <ErrorBoundary>
+        <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
+          <Navbar
+            user={user}
+            isAdmin={isAdmin}
+            isPro={isPro}
+            onGoHome={handleGoHome}
+            onOpenAuth={() => setShowAuthModal(true)}
+            onOpenMyBoxes={handleOpenMyBoxes}
+            onOpenUpgrade={() => setShowUpgradeModal(true)}
+            onOpenAdmin={handleOpenAdmin}
+            onSignOut={handleSignOut}
+          />
+          <Suspense fallback={<PageLoader label="Loading Admin Dashboard..." />}>
+            <AdminDashboard onClose={handleGoHome} />
+            {showAuthModal && (
+              <AuthModal
+                user={user}
+                isAdmin={isAdmin}
+                isPro={isPro}
+                onClose={() => setShowAuthModal(false)}
+                onOpenMyBoxes={handleOpenMyBoxes}
+                onSignOut={handleSignOut}
+              />
+            )}
+            {showMyBoxesModal && (
+              <MyBoxesModal
+                userPages={userPages}
+                loadingPages={loadingPages}
+                onRefresh={() => user && refreshMyPages(user.id)}
+                onClose={() => setShowMyBoxesModal(false)}
+              />
+            )}
+            {showUpgradeModal && (
+              <UpgradeModal
+                user={user}
+                profile={profile}
+                onOpenAuth={() => {
+                  setShowUpgradeModal(false);
+                  setShowAuthModal(true);
+                }}
+                onUpgradeSuccess={() => user && refreshProfile(user.id)}
+                onClose={() => setShowUpgradeModal(false)}
+              />
+            )}
+          </Suspense>
+        </div>
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
+        {!isRecipientMode && view !== 'experience' && (
+          <Navbar
+            user={user}
+            isAdmin={isAdmin}
+            isPro={isPro}
+            onGoHome={handleGoHome}
+            onOpenAuth={() => setShowAuthModal(true)}
+            onOpenMyBoxes={handleOpenMyBoxes}
+            onOpenUpgrade={() => setShowUpgradeModal(true)}
+            onOpenAdmin={handleOpenAdmin}
+            onSignOut={handleSignOut}
+          />
+        )}
+
+        {!isRecipientMode && view === 'gallery' && (
+          <TemplateGallery
+            totalPages={totalPages}
+            onPreviewTemplate={(tpl) => {
+              setActiveTemplate(tpl);
+              setActiveCardData(tpl.defaults);
+              setView('experience');
+            }}
+            onCustomizeTemplate={(tpl) => {
+              setActiveTemplate(tpl);
+              setView('builder');
+            }}
+          />
+        )}
+
+        <Suspense fallback={<PageLoader label="Loading..." />}>
+          {!isRecipientMode && view === 'builder' && (
+            <CardBuilder
+              template={activeTemplate}
+              user={user}
+              isPro={isPro}
+              onOpenUpgrade={() => setShowUpgradeModal(true)}
+              onBack={handleGoHome}
+              onPreviewData={(tpl, data) => {
+                setActiveTemplate(tpl);
+                setActiveCardData(data);
+                setView('experience');
+              }}
+            />
+          )}
+
+          {(isRecipientMode || view === 'experience') && (
+            <CardExperience
+              data={activeCardData}
+              isRecipient={isRecipientMode}
+              onCreateOwn={isRecipientMode ? undefined : handleGoHome}
+            />
+          )}
+
+          {!isRecipientMode && showAuthModal && (
             <AuthModal
               user={user}
               isAdmin={isAdmin}
@@ -251,144 +388,30 @@ export default function App() {
               onSignOut={handleSignOut}
             />
           )}
-        </div>
-      );
-    }
 
-    return (
-      <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
-        <Navbar
-          user={user}
-          isAdmin={isAdmin}
-          isPro={isPro}
-          onGoHome={handleGoHome}
-          onOpenAuth={() => setShowAuthModal(true)}
-          onOpenMyBoxes={handleOpenMyBoxes}
-          onOpenUpgrade={() => setShowUpgradeModal(true)}
-          onOpenAdmin={handleOpenAdmin}
-          onSignOut={handleSignOut}
-        />
-        <AdminDashboard onClose={handleGoHome} />
-        {showAuthModal && (
-          <AuthModal
-            user={user}
-            isAdmin={isAdmin}
-            isPro={isPro}
-            onClose={() => setShowAuthModal(false)}
-            onOpenMyBoxes={handleOpenMyBoxes}
-            onSignOut={handleSignOut}
-          />
-        )}
-        {showMyBoxesModal && (
-          <MyBoxesModal
-            userPages={userPages}
-            loadingPages={loadingPages}
-            onRefresh={() => user && refreshMyPages(user.id)}
-            onClose={() => setShowMyBoxesModal(false)}
-          />
-        )}
-        {showUpgradeModal && (
-          <UpgradeModal
-            user={user}
-            profile={profile}
-            onOpenAuth={() => {
-              setShowUpgradeModal(false);
-              setShowAuthModal(true);
-            }}
-            onUpgradeSuccess={() => user && refreshProfile(user.id)}
-            onClose={() => setShowUpgradeModal(false)}
-          />
-        )}
+          {!isRecipientMode && showMyBoxesModal && (
+            <MyBoxesModal
+              userPages={userPages}
+              loadingPages={loadingPages}
+              onRefresh={() => user && refreshMyPages(user.id)}
+              onClose={() => setShowMyBoxesModal(false)}
+            />
+          )}
+
+          {!isRecipientMode && showUpgradeModal && (
+            <UpgradeModal
+              user={user}
+              profile={profile}
+              onOpenAuth={() => {
+                setShowUpgradeModal(false);
+                setShowAuthModal(true);
+              }}
+              onUpgradeSuccess={() => user && refreshProfile(user.id)}
+              onClose={() => setShowUpgradeModal(false)}
+            />
+          )}
+        </Suspense>
       </div>
-    );
-  }
-
-  return (
-    <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
-      {!isRecipientMode && view !== 'experience' && (
-        <Navbar
-          user={user}
-          isAdmin={isAdmin}
-          isPro={isPro}
-          onGoHome={handleGoHome}
-          onOpenAuth={() => setShowAuthModal(true)}
-          onOpenMyBoxes={handleOpenMyBoxes}
-          onOpenUpgrade={() => setShowUpgradeModal(true)}
-          onOpenAdmin={handleOpenAdmin}
-          onSignOut={handleSignOut}
-        />
-      )}
-
-      {!isRecipientMode && view === 'gallery' && (
-        <TemplateGallery
-          totalPages={totalPages}
-          onPreviewTemplate={(tpl) => {
-            setActiveTemplate(tpl);
-            setActiveCardData(tpl.defaults);
-            setView('experience');
-          }}
-          onCustomizeTemplate={(tpl) => {
-            setActiveTemplate(tpl);
-            setView('builder');
-          }}
-        />
-      )}
-
-      {!isRecipientMode && view === 'builder' && (
-        <CardBuilder
-          template={activeTemplate}
-          user={user}
-          isPro={isPro}
-          onOpenUpgrade={() => setShowUpgradeModal(true)}
-          onBack={handleGoHome}
-          onPreviewData={(tpl, data) => {
-            setActiveTemplate(tpl);
-            setActiveCardData(data);
-            setView('experience');
-          }}
-        />
-      )}
-
-      {(isRecipientMode || view === 'experience') && (
-        <CardExperience
-          data={activeCardData}
-          isRecipient={isRecipientMode}
-          onCreateOwn={isRecipientMode ? undefined : handleGoHome}
-        />
-      )}
-
-      {!isRecipientMode && showAuthModal && (
-        <AuthModal
-          user={user}
-          isAdmin={isAdmin}
-          isPro={isPro}
-          onClose={() => setShowAuthModal(false)}
-          onOpenMyBoxes={handleOpenMyBoxes}
-          onSignOut={handleSignOut}
-        />
-      )}
-
-      {!isRecipientMode && showMyBoxesModal && (
-        <MyBoxesModal
-          userPages={userPages}
-          loadingPages={loadingPages}
-          onRefresh={() => user && refreshMyPages(user.id)}
-          onClose={() => setShowMyBoxesModal(false)}
-        />
-      )}
-
-      {!isRecipientMode && showUpgradeModal && (
-        <UpgradeModal
-          user={user}
-          profile={profile}
-          onOpenAuth={() => {
-            setShowUpgradeModal(false);
-            setShowAuthModal(true);
-          }}
-          onUpgradeSuccess={() => user && refreshProfile(user.id)}
-          onClose={() => setShowUpgradeModal(false)}
-        />
-      )}
-    </div>
+    </ErrorBoundary>
   );
 }
