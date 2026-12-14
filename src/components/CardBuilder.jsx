@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Eye, Sparkles, Upload, Mic, Video, Loader2, Copy, Check, Square } from 'lucide-react';
+import { ArrowLeft, Eye, Sparkles, Upload, Mic, Video, Loader2, Copy, Check, Square, Crown, Lock } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { createSurprisePage, uploadMediaFile, isSupabaseConfigured, MEDIA_LIMITS, checkRateLimit } from '../lib/supabase';
 import { THEMES } from '../data/templates';
@@ -35,7 +35,7 @@ async function compressImage(file, maxDim = 1400) {
   });
 }
 
-export default function CardBuilder({ template, onBack, onPreviewData }) {
+export default function CardBuilder({ template, user, isPro = false, onOpenUpgrade, onBack, onPreviewData }) {
   const [form, setForm] = useState(() => structuredClone(template.defaults));
   const [saving, setSaving] = useState(false);
   const [shareSlug, setShareSlug] = useState('');
@@ -45,19 +45,27 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [recording, setRecording] = useState(false);
   const [mediaPaths, setMediaPaths] = useState([]);
-  const [expiryHours, setExpiryHours] = useState(168);
+  const [expiryHours, setExpiryHours] = useState(isPro ? 720 : 72);
   const [customSlug, setCustomSlug] = useState('');
   const mediaRecRef = useRef(null);
   const chunksRef = useRef([]);
 
+  const maxFreePhotos = 3;
   const shareUrl = shareSlug ? `${window.location.origin}/?p=${shareSlug}` : '';
 
   const handlePhotoUpload = async (idx, file) => {
     if (!file) return;
+    if (!isPro && idx >= maxFreePhotos) {
+      onOpenUpgrade?.();
+      return;
+    }
     setUploadingPhoto(idx);
     try {
       const compressed = await compressImage(file);
-      if (compressed.size > MEDIA_LIMITS.maxPhotoBytes) { alert('Photo too large (max 10 MB).'); return; }
+      if (compressed.size > MEDIA_LIMITS.maxPhotoBytes) {
+        alert('Photo too large (max 10 MB).');
+        return;
+      }
       const { url, path } = await uploadMediaFile(compressed, 'photos');
       if (path) setMediaPaths((m) => [...m, path]);
       setForm((prev) => {
@@ -74,9 +82,16 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
 
   const handleVoiceUpload = async (file) => {
     if (!file) return;
+    if (!isPro) {
+      onOpenUpgrade?.();
+      return;
+    }
     setUploadingVoice(true);
     try {
-      if (file.size > MEDIA_LIMITS.maxVoiceBytes) { alert('Audio too large (max 10 MB).'); return; }
+      if (file.size > MEDIA_LIMITS.maxVoiceBytes) {
+        alert('Audio too large (max 10 MB).');
+        return;
+      }
       const { url, path } = await uploadMediaFile(file, 'voices');
       if (path) setMediaPaths((m) => [...m, path]);
       setForm((prev) => ({ ...prev, voiceUrl: url }));
@@ -88,6 +103,10 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
   };
 
   const toggleRecording = async () => {
+    if (!isPro) {
+      onOpenUpgrade?.();
+      return;
+    }
     if (recording && mediaRecRef.current) {
       mediaRecRef.current.stop();
       setRecording(false);
@@ -109,14 +128,23 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
       mediaRecRef.current = mr;
       mr.start();
       setRecording(true);
-      setTimeout(() => { if (mr.state === 'recording') { mr.stop(); setRecording(false); } }, 90000);
-    } catch (e) {
+      setTimeout(() => {
+        if (mr.state === 'recording') {
+          mr.stop();
+          setRecording(false);
+        }
+      }, 90000);
+    } catch {
       alert('Microphone access denied. Please upload an audio file instead.');
     }
   };
 
   const handleVideoUpload = async (file) => {
     if (!file) return;
+    if (!isPro) {
+      onOpenUpgrade?.();
+      return;
+    }
     if (file.size > MEDIA_LIMITS.maxVideoBytes) {
       alert('Video too large! Maximum allowed size is 70 MB.');
       return;
@@ -134,14 +162,19 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
   };
 
   const handleCreatePage = async () => {
-    const limit = checkRateLimit();
-    if (!limit.allowed) {
-      alert('Rate limit reached: Maximum 3 cards per hour per device.');
-      return;
+    if (!isPro) {
+      const limit = checkRateLimit();
+      if (!limit.allowed) {
+        alert('Free limit reached: Maximum 3 cards per hour. Upgrade to Pro for unlimited cards!');
+        onOpenUpgrade?.();
+        return;
+      }
     }
     setSaving(true);
     try {
-      const res = await createSurprisePage(template.id, form, mediaPaths, expiryHours, customSlug);
+      const effectiveHours = isPro ? expiryHours : 72;
+      const effectiveSlug = isPro ? customSlug : '';
+      const res = await createSurprisePage(template.id, form, mediaPaths, effectiveHours, effectiveSlug, isPro);
       setShareSlug(res.slug);
     } catch (err) {
       alert('Error creating page: ' + err.message);
@@ -167,21 +200,34 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
       </button>
 
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-rose-100 shadow-xl space-y-6">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl">{template.emoji}</span>
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900">Customize {template.title}</h1>
-            <p className="text-xs text-slate-500">
-              {isSupabaseConfigured
-                ? 'Connected to Supabase — photos, voice & video save to the cloud!'
-                : 'Local Demo Mode — add .env Supabase keys to enable cloud short links.'}
-            </p>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <span className="text-3xl">{template.emoji}</span>
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Customize {template.title}</h1>
+              <p className="text-xs text-slate-500">
+                {isSupabaseConfigured
+                  ? user
+                    ? 'Signed in — your box will be saved to My Boxes.'
+                    : 'Zero-signup mode — creates an instant shareable link.'
+                  : 'Local Demo Mode — add .env Supabase keys for cloud short links.'}
+              </p>
+            </div>
           </div>
+          {!isPro && (
+            <button
+              type="button"
+              onClick={onOpenUpgrade}
+              className="px-3 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1 transition"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-600" /> Unlock Pro
+            </button>
+          )}
         </div>
 
         {/* 1. Custom Headline & Names */}
         <div className="p-4 rounded-2xl bg-rose-50/60 border border-rose-100 space-y-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-rose-700">1. Headline, Names & PIN</h2>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-rose-700">1. Headline, Names &amp; PIN</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Main Title (e.g. Happy Birthday)</label>
@@ -237,7 +283,7 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
 
         {/* 2. Theme, Language & Date */}
         <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">2. Theme, Language & Countdown</h2>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">2. Theme, Language &amp; Countdown</h2>
           <div className="flex flex-wrap gap-2">
             {THEMES.map((t) => (
               <button
@@ -286,7 +332,7 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">First Met / Anniversary Date (Days Counter)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">First Met / Anniversary Date</label>
               <input
                 type="date"
                 value={form.firstMetDate || ''}
@@ -295,13 +341,22 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Custom Link Name (Optional)</label>
+              <label className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1">
+                <span>Custom Link Name</span>
+                {!isPro && (
+                  <button type="button" onClick={onOpenUpgrade} className="text-amber-700 font-bold flex items-center gap-0.5">
+                    <Lock className="w-3 h-3" /> Pro
+                  </button>
+                )}
+              </label>
               <input
                 type="text"
                 value={customSlug}
+                disabled={!isPro}
                 onChange={(e) => setCustomSlug(e.target.value)}
-                placeholder="e.g. happy-birthday-min"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                onClick={() => { if (!isPro) onOpenUpgrade?.(); }}
+                placeholder={isPro ? 'e.g. happy-birthday-mim' : 'Pro feature — custom slug'}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-400"
               />
             </div>
           </div>
@@ -333,44 +388,68 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
         {/* 4. Photos */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-            4. Memory Photos (Up to 5 Polaroids)
+            4. Memory Photos ({isPro ? 'Up to 5 Polaroids' : '3 Free • 5 with Pro'})
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {form.photos.map((p, i) => (
-              <div key={i} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-col gap-2">
-                <div className="flex items-center gap-2.5">
-                  {p.url && <img src={p.url} alt="" className="w-10 h-10 rounded-lg object-cover border border-slate-300" />}
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    {uploadingPhoto === i ? 'Uploading...' : p.url ? `Change Photo #${i + 1}` : `Upload Photo #${i + 1}`}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handlePhotoUpload(i, e.target.files[0])}
-                    />
-                  </label>
+            {form.photos.map((p, i) => {
+              const locked = !isPro && i >= maxFreePhotos;
+              return (
+                <div
+                  key={i}
+                  className={`p-3 rounded-xl border flex flex-col gap-2 ${
+                    locked ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      {p.url && <img src={p.url} alt="" className="w-10 h-10 rounded-lg object-cover border border-slate-300" />}
+                      {locked ? (
+                        <button
+                          type="button"
+                          onClick={onOpenUpgrade}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800"
+                        >
+                          <Lock className="w-3.5 h-3.5" /> Photo #{i + 1} (Pro)
+                        </button>
+                      ) : (
+                        <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingPhoto === i ? 'Uploading...' : p.url ? `Change Photo #${i + 1}` : `Upload Photo #${i + 1}`}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => handlePhotoUpload(i, e.target.files[0])}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={p.caption}
+                    disabled={locked}
+                    onChange={(e) => {
+                      const next = [...form.photos];
+                      next[i].caption = e.target.value;
+                      setForm({ ...form, photos: next });
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white disabled:bg-slate-100"
+                    placeholder="Polaroid caption..."
+                  />
                 </div>
-                <input
-                  type="text"
-                  value={p.caption}
-                  onChange={(e) => {
-                    const next = [...form.photos];
-                    next[i].caption = e.target.value;
-                    setForm({ ...form, photos: next });
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                  placeholder="Polaroid caption..."
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
         {/* 5. Voice & Video */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50">
-            <label className="block text-xs font-bold text-slate-800 mb-2">5. Voice Message (Optional)</label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-bold text-slate-800">5. Voice Message</label>
+              {!isPro && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">PRO</span>}
+            </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -382,22 +461,45 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
                 {recording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                 {recording ? 'Stop' : 'Record'}
               </button>
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer hover:border-rose-300">
-                <Upload className="w-3.5 h-3.5" />
-                {uploadingVoice ? 'Uploading...' : form.voiceUrl ? 'Audio ✓' : 'Upload Audio'}
-                <input type="file" accept="audio/*" className="hidden" onChange={(e) => handleVoiceUpload(e.target.files[0])} />
-              </label>
+              {isPro ? (
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer hover:border-rose-300">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingVoice ? 'Uploading...' : form.voiceUrl ? 'Audio ✓' : 'Upload Audio'}
+                  <input type="file" accept="audio/*" className="hidden" onChange={(e) => handleVoiceUpload(e.target.files[0])} />
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenUpgrade}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-200 text-amber-800 text-xs font-semibold"
+                >
+                  <Lock className="w-3.5 h-3.5" /> Unlock Audio
+                </button>
+              )}
             </div>
           </div>
 
           <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50">
-            <label className="block text-xs font-bold text-slate-800 mb-2">6. Party Video (Optional .mp4)</label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-bold text-slate-800">6. Party Video (.mp4)</label>
+              {!isPro && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">PRO</span>}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer hover:border-rose-300">
-                <Video className="w-3.5 h-3.5 text-rose-600" />
-                {uploadingVideo ? 'Uploading...' : form.videoUrl ? 'Video Ready ✓' : 'Upload Video'}
-                <input type="file" accept="video/*" className="hidden" onChange={(e) => handleVideoUpload(e.target.files[0])} />
-              </label>
+              {isPro ? (
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer hover:border-rose-300">
+                  <Video className="w-3.5 h-3.5 text-rose-600" />
+                  {uploadingVideo ? 'Uploading...' : form.videoUrl ? 'Video Ready ✓' : 'Upload Video'}
+                  <input type="file" accept="video/*" className="hidden" onChange={(e) => handleVideoUpload(e.target.files[0])} />
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenUpgrade}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-200 text-amber-800 text-xs font-semibold"
+                >
+                  <Lock className="w-3.5 h-3.5" /> Unlock Video
+                </button>
+              )}
               {form.videoUrl && (
                 <button
                   type="button"
@@ -452,19 +554,23 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
           />
         </div>
 
-        {/* Auto-Expiry & Storage Limit Notice */}
+        {/* Auto-Expiry */}
         <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-bold text-amber-900">⏳ Auto-Delete Timer (Storage Protection)</p>
-            <p className="text-[11px] text-amber-800">Photos (max 10MB), Voice (max 10MB), Video (max 70MB) auto-delete after expiry.</p>
+            <p className="text-xs font-bold text-amber-900">⏳ Link Validity</p>
+            <p className="text-[11px] text-amber-800">
+              {isPro ? 'Pro account: keep links active up to 365 days.' : 'Free account: links expire after 72 hours.'}
+            </p>
           </div>
           <select
-            value={expiryHours}
+            value={isPro ? expiryHours : 72}
+            disabled={!isPro}
             onChange={(e) => setExpiryHours(Number(e.target.value))}
-            className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-bold text-amber-950"
+            className="px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-bold text-amber-950 disabled:opacity-75"
           >
-            <option value={72}>Delete after 72 Hours</option>
-            <option value={168}>Delete after 7 Days</option>
+            <option value={72}>72 Hours (Free)</option>
+            {isPro && <option value={720}>30 Days (Pro)</option>}
+            {isPro && <option value={8760}>365 Days (Pro)</option>}
           </select>
         </div>
 
@@ -491,7 +597,7 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
         {/* Generated Share Link + QR */}
         {shareUrl && (
           <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
-            <h3 className="font-extrabold text-emerald-900 mb-1">🎉 Your Tiny Website is Ready!</h3>
+            <h3 className="font-extrabold text-emerald-900 mb-1">🎉 Your PriyoBox is Ready!</h3>
             <p className="text-xs text-emerald-700 mb-3">
               Share this link with {form.recipient} (PIN: <span className="font-mono font-bold">{form.pin}</span>)
             </p>
@@ -517,7 +623,7 @@ export default function CardBuilder({ template, onBack, onPreviewData }) {
               </div>
               <div className="flex gap-2">
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`I made a tiny website for you! 🎁 Open it here (PIN: ${form.pin}): ${shareUrl}`)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(`I made a PriyoBox surprise for you! 🎁 Open it here (PIN: ${form.pin}): ${shareUrl}`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold"

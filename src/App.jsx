@@ -1,45 +1,40 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import TemplateGallery from './components/TemplateGallery';
 import CardBuilder from './components/CardBuilder';
 import CardExperience from './components/CardExperience';
 import AdminDashboard from './components/AdminDashboard';
+import AuthModal from './components/AuthModal';
+import MyBoxesModal from './components/MyBoxesModal';
+import UpgradeModal from './components/UpgradeModal';
 import { TEMPLATES } from './data/templates';
-import { supabase, fetchSurprisePage, fetchTotalPagesCount, incrementPageViews } from './lib/supabase';
-
-function useAuth() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  return { user, loading };
-}
+import {
+  supabase,
+  fetchSurprisePage,
+  fetchTotalPagesCount,
+  incrementPageViews,
+  fetchUserProfile,
+  fetchMyPages,
+  isProfilePro,
+} from './lib/supabase';
 
 export default function App() {
-  const { user } = useAuth();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [userPages, setUserPages] = useState([]);
+  const [loadingPages, setLoadingPages] = useState(false);
+
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showMyBoxesModal, setShowMyBoxesModal] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+
   const initialSlug = new URLSearchParams(window.location.search).get('p');
+  const initialAdminPath = window.location.pathname === '/admin';
   const [isRecipientMode] = useState(Boolean(initialSlug));
-  const [view, setView] = useState(initialSlug ? 'experience' : 'gallery'); // gallery | builder | experience
+  const [view, setView] = useState(
+    initialSlug ? 'experience' : initialAdminPath ? 'admin' : 'gallery'
+  ); // gallery | builder | experience | admin
+
   const [activeTemplate, setActiveTemplate] = useState(TEMPLATES[0]);
   const [activeCardData, setActiveCardData] = useState(TEMPLATES[0].defaults);
   const [totalPages, setTotalPages] = useState(45013);
@@ -47,27 +42,58 @@ export default function App() {
   const [expiredNotice, setExpiredNotice] = useState(false);
   const [notFoundNotice, setNotFoundNotice] = useState(false);
 
-  // Admin check - determine from user_profiles role via safe query
-  const [isAdmin, setIsAdmin] = useState(false);
+  const isAdmin = profile?.role === 'admin';
+  const isPro = isAdmin || isProfilePro(profile);
 
-  useEffect(() => {
-    if (!user || !supabase) {
-      setIsAdmin(false);
+  const refreshProfile = useCallback(async (uid) => {
+    if (!uid) {
+      setProfile(null);
       return;
     }
-    // Safe check: verify admin role from user_profiles table
-    supabase
-      .from('user_profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-      .then(({ data }) => {
-        setIsAdmin(data?.role === 'admin' || false);
-      })
-      .catch(() => {
-        setIsAdmin(false);
-      });
-  }, [user]);
+    const p = await fetchUserProfile(uid);
+    setProfile(p);
+  }, []);
+
+  const refreshMyPages = useCallback(async (uid) => {
+    if (!uid) {
+      setUserPages([]);
+      return;
+    }
+    setLoadingPages(true);
+    try {
+      const pages = await fetchMyPages(uid);
+      setUserPages(pages);
+    } finally {
+      setLoadingPages(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const currentUser = session?.user ?? null;
+      setUser(currentUser);
+      if (currentUser) {
+        refreshProfile(currentUser.id);
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const currentUser = session?.user ?? null;
+      setUser(currentUser);
+      if (currentUser) {
+        refreshProfile(currentUser.id);
+      } else {
+        setProfile(null);
+        setUserPages([]);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, [refreshProfile]);
 
   useEffect(() => {
     if (!initialSlug) {
@@ -99,6 +125,34 @@ export default function App() {
     setView('gallery');
   };
 
+  const handleOpenMyBoxes = () => {
+    if (!user) {
+      setShowAuthModal(true);
+      return;
+    }
+    refreshMyPages(user.id);
+    setShowMyBoxesModal(true);
+  };
+
+  const handleOpenAdmin = () => {
+    if (!isAdmin) return;
+    window.history.replaceState({}, '', '/admin');
+    setView('admin');
+  };
+
+  const handleSignOut = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+    setProfile(null);
+    setUserPages([]);
+    setShowAuthModal(false);
+    setShowMyBoxesModal(false);
+    setShowUpgradeModal(false);
+    if (view === 'admin') {
+      handleGoHome();
+    }
+  };
+
   if (loadingSlug) {
     return (
       <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-gradient-to-b from-rose-950 via-[#1a0510] to-black text-white p-6 text-center">
@@ -119,7 +173,10 @@ export default function App() {
         {!isRecipientMode && (
           <button
             type="button"
-            onClick={() => { setExpiredNotice(false); handleGoHome(); }}
+            onClick={() => {
+              setExpiredNotice(false);
+              handleGoHome();
+            }}
             className="px-6 py-2.5 rounded-full bg-amber-400 text-slate-950 font-bold text-xs"
           >
             Create a New Card ✨
@@ -141,28 +198,70 @@ export default function App() {
     );
   }
 
-  // Admin routes handling - use isAdmin from user_profiles.role
-  if (initialSlug === 'admin') {
+  if (!isRecipientMode && view === 'admin' && isAdmin) {
     return (
       <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
-        <Navbar onGoHome={() => { window.history.replaceState({}, '', '/'); setView('gallery'); }} />
-        <AdminDashboard onClose={() => setIsMenuOpen(false)} />
-      </div>
-    );
-  }
-
-  if (isAdmin && initialSlug === 'admin/dashboard') {
-    return (
-      <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
-        <Navbar onGoHome={() => { window.history.replaceState({}, '', '/'); setView('gallery'); }} />
-        <AdminDashboard onClose={() => setIsMenuOpen(false)} />
+        <Navbar
+          user={user}
+          isAdmin={isAdmin}
+          isPro={isPro}
+          onGoHome={handleGoHome}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onOpenMyBoxes={handleOpenMyBoxes}
+          onOpenUpgrade={() => setShowUpgradeModal(true)}
+          onOpenAdmin={handleOpenAdmin}
+          onSignOut={handleSignOut}
+        />
+        <AdminDashboard onClose={handleGoHome} />
+        {showAuthModal && (
+          <AuthModal
+            user={user}
+            isAdmin={isAdmin}
+            isPro={isPro}
+            onClose={() => setShowAuthModal(false)}
+            onOpenMyBoxes={handleOpenMyBoxes}
+            onSignOut={handleSignOut}
+          />
+        )}
+        {showMyBoxesModal && (
+          <MyBoxesModal
+            userPages={userPages}
+            loadingPages={loadingPages}
+            onRefresh={() => user && refreshMyPages(user.id)}
+            onClose={() => setShowMyBoxesModal(false)}
+          />
+        )}
+        {showUpgradeModal && (
+          <UpgradeModal
+            user={user}
+            profile={profile}
+            onOpenAuth={() => {
+              setShowUpgradeModal(false);
+              setShowAuthModal(true);
+            }}
+            onUpgradeSuccess={() => user && refreshProfile(user.id)}
+            onClose={() => setShowUpgradeModal(false)}
+          />
+        )}
       </div>
     );
   }
 
   return (
     <div className="min-h-[100dvh] flex flex-col overflow-x-hidden">
-      {!isRecipientMode && view !== 'experience' && <Navbar onGoHome={handleGoHome} />}
+      {!isRecipientMode && view !== 'experience' && (
+        <Navbar
+          user={user}
+          isAdmin={isAdmin}
+          isPro={isPro}
+          onGoHome={handleGoHome}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onOpenMyBoxes={handleOpenMyBoxes}
+          onOpenUpgrade={() => setShowUpgradeModal(true)}
+          onOpenAdmin={handleOpenAdmin}
+          onSignOut={handleSignOut}
+        />
+      )}
 
       {!isRecipientMode && view === 'gallery' && (
         <TemplateGallery
@@ -182,6 +281,9 @@ export default function App() {
       {!isRecipientMode && view === 'builder' && (
         <CardBuilder
           template={activeTemplate}
+          user={user}
+          isPro={isPro}
+          onOpenUpgrade={() => setShowUpgradeModal(true)}
           onBack={handleGoHome}
           onPreviewData={(tpl, data) => {
             setActiveTemplate(tpl);
@@ -196,6 +298,39 @@ export default function App() {
           data={activeCardData}
           isRecipient={isRecipientMode}
           onCreateOwn={isRecipientMode ? undefined : handleGoHome}
+        />
+      )}
+
+      {!isRecipientMode && showAuthModal && (
+        <AuthModal
+          user={user}
+          isAdmin={isAdmin}
+          isPro={isPro}
+          onClose={() => setShowAuthModal(false)}
+          onOpenMyBoxes={handleOpenMyBoxes}
+          onSignOut={handleSignOut}
+        />
+      )}
+
+      {!isRecipientMode && showMyBoxesModal && (
+        <MyBoxesModal
+          userPages={userPages}
+          loadingPages={loadingPages}
+          onRefresh={() => user && refreshMyPages(user.id)}
+          onClose={() => setShowMyBoxesModal(false)}
+        />
+      )}
+
+      {!isRecipientMode && showUpgradeModal && (
+        <UpgradeModal
+          user={user}
+          profile={profile}
+          onOpenAuth={() => {
+            setShowUpgradeModal(false);
+            setShowAuthModal(true);
+          }}
+          onUpgradeSuccess={() => user && refreshProfile(user.id)}
+          onClose={() => setShowUpgradeModal(false)}
         />
       )}
     </div>
