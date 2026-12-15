@@ -4,14 +4,24 @@
 
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: #FAF7F2;
+  color: #1C1917;
 }
 
 .serif-luxury {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: 'Playfair Display', 'Noto Serif Bengali', Georgia, serif;
+}
+
+.font-bn-serif {
+  font-family: 'Noto Serif Bengali', 'Playfair Display', Georgia, serif;
+}
+
+.font-bn-sans {
+  font-family: 'Hind Siliguri', 'Plus Jakarta Sans', sans-serif;
 }
 
 .handwritten {
-  font-family: 'Dancing Script', 'Georgia', cursive;
+  font-family: 'Dancing Script', 'Noto Serif Bengali', Georgia, cursive;
 }
 
 .lined-paper {
@@ -20,7 +30,7 @@ body {
     to bottom,
     transparent 0px,
     transparent 27px,
-    #f3d5db 28px
+    #f1dfe3 28px
   );
   line-height: 28px;
   color: #3f1821;
@@ -28,29 +38,29 @@ body {
 
 @keyframes floatSlow {
   0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-9px); }
+  50% { transform: translateY(-7px); }
 }
 .float-slow {
-  animation: floatSlow 2.6s ease-in-out infinite;
+  animation: floatSlow 3.2s ease-in-out infinite;
 }
 
 @keyframes bokehRise {
   0% { transform: translateY(0) scale(0.9); opacity: 0; }
-  20% { opacity: 0.7; }
-  80% { opacity: 0.45; }
-  100% { transform: translateY(-760px) scale(1.25); opacity: 0; }
+  20% { opacity: 0.6; }
+  80% { opacity: 0.35; }
+  100% { transform: translateY(-760px) scale(1.2); opacity: 0; }
 }
 .bokeh-particle {
   position: absolute;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 228, 235, 0.35), rgba(253, 224, 71, 0.1));
+  background: radial-gradient(circle, rgba(255, 228, 235, 0.3), rgba(253, 224, 71, 0.08));
   pointer-events: none;
   animation: bokehRise linear infinite;
 }
 
 @keyframes flicker {
   0%, 100% { transform: scale(1) rotate(-2deg); opacity: 0.95; }
-  50% { transform: scale(1.12, 0.92) rotate(3deg); opacity: 1; }
+  50% { transform: scale(1.1, 0.92) rotate(3deg); opacity: 1; }
 }
 .flame {
   animation: flicker 0.32s infinite alternate ease-in-out;
@@ -58,11 +68,11 @@ body {
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .fade-slide-up {
-  animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: fadeSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes wavePulse {
@@ -75,9 +85,9 @@ body {
 
 @keyframes floatHeart {
   0% { transform: translateY(0) translateX(0) scale(0.7) rotate(-8deg); opacity: 0; }
-  15% { opacity: 0.55; }
-  50% { transform: translateY(-48vh) translateX(18px) scale(1.05) rotate(8deg); opacity: 0.45; }
-  85% { opacity: 0.25; }
+  15% { opacity: 0.45; }
+  50% { transform: translateY(-48vh) translateX(18px) scale(1.02) rotate(8deg); opacity: 0.35; }
+  85% { opacity: 0.2; }
   100% { transform: translateY(-102vh) translateX(-14px) scale(0.85) rotate(-6deg); opacity: 0; }
 }
 .floating-heart {
@@ -106,3 +116,33 @@ body {
   100% { transform: translateY(-38px) rotate(-14deg) scale(1.08); opacity: 0; }
 }
 .lid-lift { animation: lidLift 0.55s cubic-bezier(0.22,1,0.36,1) forwards; }
+
+/* Luxury Stationery Letterpress & Cotton Rag Finishes */
+.foil-gold-text {
+  background: linear-gradient(135deg, #fef3c7 0%, #f5d07a 36%, #fffbeb 54%, #d4a03a 82%, #fef08a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.paper-cotton-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+}
+
+@keyframes inkReveal {
+  from { opacity: 0; filter: blur(1.5px); transform: translateY(4px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+.ink-reveal {
+  animation: inkReveal 0.45s ease-out forwards;
+}
+
+@keyframes spinReel {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.spin-reel {
+  animation: spinReel 2.8s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}

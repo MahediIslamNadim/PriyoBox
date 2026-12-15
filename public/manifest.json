@@ -1,0 +1,17 @@
+{
+  "name": "PriyoBox — Interactive Digital Gift Boxes",
+  "short_name": "PriyoBox",
+  "description": "Create personalized digital gift boxes with PIN locks, Polaroid memories, custom music, midnight countdowns, and printable QR gift tags.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#9F1239",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

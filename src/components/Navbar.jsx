@@ -1,11 +1,24 @@
 import React from 'react';
-import { Sparkles, Database, Shield, Users, LogOut, Crown, Gift } from 'lucide-react';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { Shield, LogOut, Crown, FolderHeart, Ticket, User } from 'lucide-react';
+import { BRAND, FREE_TRIAL_LIMIT } from '../config/brand';
+
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 32 32" className="w-7 h-7 flex-shrink-0" aria-hidden="true">
+      <rect x="2" y="2" width="28" height="28" rx="7" fill="#9F1239" />
+      <rect x="8" y="13" width="16" height="11" rx="2" fill="none" stroke="#FAF7F2" strokeWidth="1.8" />
+      <path d="M16 13v11M8 17h16" stroke="#FDE68A" strokeWidth="1.6" />
+      <path d="M16 13c-2.6-3.2-6-1.8-4.2 0M16 13c2.6-3.2 6-1.8 4.2 0" fill="none" stroke="#FDE68A" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export default function Navbar({
   user,
   isAdmin,
   isPro,
+  boxCredits = 0,
+  freeTrialCredits = null,
   onGoHome,
   onOpenAuth,
   onOpenMyBoxes,
@@ -14,57 +27,76 @@ export default function Navbar({
   onSignOut,
 }) {
   return (
-    <nav className="sticky top-0 z-40 backdrop-blur-md border-b border-rose-100 bg-white/85 text-slate-900">
-      <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+    <nav className="sticky top-0 z-40 backdrop-blur-md border-b border-stone-200/80 bg-[#FAF7F2]/92 text-stone-900">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={onGoHome}
-          className="flex items-center gap-2 text-left group"
+          className="flex items-center gap-2.5 text-left group"
         >
-          <span className="text-2xl">🐾</span>
-          <div>
-            <span className="font-extrabold text-lg tracking-tight text-slate-900 group-hover:text-rose-600 transition">
-              PriyoBox
+          <BrandMark />
+          <div className="flex items-baseline gap-2">
+            <span className="serif-luxury font-bold text-xl tracking-tight text-stone-900 group-hover:text-rose-800 transition">
+              {BRAND.name}
             </span>
-            <span className="hidden sm:inline-block ml-2 text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold">
-              Surprise Maker
+            <span className="hidden sm:inline-block text-[11px] text-stone-500 font-medium">
+              {BRAND.tagline}
             </span>
           </div>
         </button>
 
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          <span
-            className={`hidden md:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-medium ${
-              isSupabaseConfigured
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                : 'bg-amber-50 text-amber-700 border border-amber-200'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            {isSupabaseConfigured ? 'Supabase Live' : 'Local Demo Mode'}
-          </span>
-
           {user ? (
             <>
               <button
                 type="button"
                 onClick={onOpenMyBoxes}
-                className="px-3 py-1.5 rounded-full bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold transition flex items-center gap-1.5 border border-rose-200"
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold transition flex items-center gap-1.5 border border-stone-200"
               >
-                <Gift className="w-3.5 h-3.5" /> My Boxes
+                <FolderHeart className="w-3.5 h-3.5 text-rose-800" /> My Boxes
               </button>
 
+              {!isPro && boxCredits > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenUpgrade}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-900 text-xs font-semibold border border-amber-200 hover:bg-amber-100 transition"
+                  title="Event Pass Credits"
+                >
+                  <Ticket className="w-3.5 h-3.5" /> {boxCredits} Event Pass
+                </button>
+              )}
+
+              {!isPro && boxCredits === 0 && freeTrialCredits !== null && (
+                <button
+                  type="button"
+                  onClick={onOpenUpgrade}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                    freeTrialCredits > 0
+                      ? 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                      : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                  }`}
+                  title="Lifetime Free Trial Credits"
+                >
+                  {freeTrialCredits}/{FREE_TRIAL_LIMIT} Free Left
+                </button>
+              )}
+
               {isPro ? (
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200">
-                  <Crown className="w-3.5 h-3.5 text-amber-600" /> Pro
-                </span>
+                <button
+                  type="button"
+                  onClick={onOpenUpgrade}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-amber-200 text-xs font-semibold transition"
+                >
+                  <Crown className="w-3.5 h-3.5" /> Pro
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={onOpenUpgrade}
-                  className="px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition flex items-center gap-1 shadow-sm"
+                  className="px-3 py-1.5 rounded-lg bg-rose-800 hover:bg-rose-900 text-white text-xs font-semibold transition flex items-center gap-1"
                 >
-                  <Crown className="w-3.5 h-3.5" /> Upgrade Pro
+                  Upgrade
                 </button>
               )}
 
@@ -72,26 +104,26 @@ export default function Navbar({
                 <button
                   type="button"
                   onClick={onOpenAdmin}
-                  className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-stone-200/80 hover:bg-stone-200 text-stone-900 text-xs font-semibold transition flex items-center gap-1.5"
                 >
-                  <Shield className="w-3.5 h-3.5 text-rose-400" /> Admin
+                  <Shield className="w-3.5 h-3.5 text-rose-800" /> Admin
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition max-w-[160px]"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 text-xs font-medium transition max-w-[165px]"
                 title={user.email}
               >
-                <Sparkles className="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                <User className="w-3.5 h-3.5 text-stone-400 flex-shrink-0" />
                 <span className="truncate">{user.email}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onSignOut}
-                className="p-2 rounded-full hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition"
+                className="p-2 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition"
                 title="Sign Out"
                 aria-label="Sign Out"
               >
@@ -103,16 +135,16 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={onOpenUpgrade}
-                className="px-3 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition flex items-center gap-1"
+                className="px-3 py-1.5 rounded-lg text-stone-700 hover:text-stone-900 hover:bg-stone-200/60 text-xs font-semibold transition"
               >
-                <Crown className="w-3.5 h-3.5 text-amber-600" /> Pro
+                Pricing
               </button>
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow-sm flex items-center gap-1.5 transition"
+                className="px-4 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold transition"
               >
-                <Users className="w-3.5 h-3.5" /> Sign In
+                Sign In
               </button>
             </>
           )}
