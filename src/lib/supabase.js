@@ -1,6 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 import { BRAND, FREE_TRIAL_LIMIT, FREE_VALIDITY_HOURS } from '../config/brand';
 import { isSignatureTemplate } from '../data/templates';
+import {
+  sanitizeSafeHttpUrl,
+  sanitizeSlug as _sanitizeSlug,
+  validateMediaFile,
+  isProfilePro as _isProfilePro,
+} from './cardValidation';
+
+export { sanitizeSafeHttpUrl };
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -25,21 +33,6 @@ export const MEDIA_LIMITS = {
   freeTrialCredits: FREE_TRIAL_LIMIT, // 3 lifetime free credits
   freeValidityHours: FREE_VALIDITY_HOURS, // 12-hour free link validity
 };
-
-const ALLOWED_MIME_PREFIXES = {
-  photos: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
-  voices: ['audio/'],
-  bgm: ['audio/'],
-  videos: ['video/mp4', 'video/webm'],
-};
-
-function isAllowedMime(file, folder) {
-  const mime = (file?.type || '').toLowerCase();
-  if (!mime) return true; // Some mobile browsers omit MIME on recorded blobs
-  const allowed = ALLOWED_MIME_PREFIXES[folder];
-  if (!allowed) return true;
-  return allowed.some((rule) => (rule.endsWith('/') ? mime.startsWith(rule) : mime === rule));
-}
 
 export function generateSlug(prefix = 'k') {
   const num = Math.floor(100000000 + Math.random() * 900000000);
@@ -78,14 +71,13 @@ export const recordCreationForRateLimit = recordGuestTrialUsage;
 
 export async function uploadMediaFile(fileOrBlob, folder = 'photos') {
   if (!fileOrBlob) return { url: '', path: '' };
-  if (!isAllowedMime(fileOrBlob, folder)) {
-    throw new Error(`Unsupported file type (${fileOrBlob.type || 'unknown'}) for ${folder}.`);
-  }
+  validateMediaFile(fileOrBlob, folder, MEDIA_LIMITS);
 
   if (!isSupabaseConfigured) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (e) => resolve({ url: e.target.result, path: '' });
+      reader.onerror = () => reject(new Error('Failed to read local media file.'));
       reader.readAsDataURL(fileOrBlob);
     });
   }
@@ -100,20 +92,8 @@ export async function uploadMediaFile(fileOrBlob, folder = 'photos') {
   return { url: data.publicUrl, path: filePath };
 }
 
-export function sanitizeSlug(raw) {
-  return String(raw || '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-}
-
-export function isProfilePro(profile) {
-  if (!profile?.is_premium) return false;
-  if (!profile.premium_expires_at) return true;
-  return new Date(profile.premium_expires_at) > new Date();
-}
+export const sanitizeSlug = _sanitizeSlug;
+export const isProfilePro = _isProfilePro;
 
 export function getUserBoxCredits(profile) {
   return Math.max(0, Number(profile?.box_credits || 0));
@@ -154,7 +134,7 @@ function sanitizeCardDataForTier(cardData, isPro) {
   base.salamiAmount = typeof base.salamiAmount === 'string' ? base.salamiAmount.trim().slice(0, 32) : '';
   base.salamiNote = typeof base.salamiNote === 'string' ? base.salamiNote.trim().slice(0, 140) : '';
   base.degreeTitle = typeof base.degreeTitle === 'string' ? base.degreeTitle.trim().slice(0, 120) : '';
-  base.venueUrl = typeof base.venueUrl === 'string' ? base.venueUrl.trim().slice(0, 300) : '';
+  base.venueUrl = sanitizeSafeHttpUrl(base.venueUrl, 300);
   base.babyStats =
     base.babyStats && typeof base.babyStats === 'object'
       ? {
@@ -251,7 +231,7 @@ function sanitizeCardDataForTier(cardData, isPro) {
   if (isPro) {
     base.photos = rawPhotos.slice(0, MEDIA_LIMITS.maxProPhotos);
     base.unlockAt = typeof base.unlockAt === 'string' && base.unlockAt.trim() ? base.unlockAt.trim() : '';
-    base.bgmUrl = typeof base.bgmUrl === 'string' && base.bgmUrl.trim() ? base.bgmUrl.trim() : '';
+    base.bgmUrl = sanitizeSafeHttpUrl(base.bgmUrl, 500);
     base.hideWatermark = Boolean(base.hideWatermark);
     base.partnerBrand = typeof base.partnerBrand === 'string' ? base.partnerBrand.trim().slice(0, 60) : '';
     base.envelopes = Array.isArray(base.envelopes)
@@ -317,7 +297,8 @@ export function hydrateCardData(record) {
       timeline: Array.isArray(d.timeline) ? d.timeline : [],
       weddingEvents: Array.isArray(d.weddingEvents) ? d.weddingEvents : [],
       unlockAt: isPremium && typeof d.unlockAt === 'string' ? d.unlockAt : '',
-      bgmUrl: isPremium && typeof d.bgmUrl === 'string' ? d.bgmUrl : '',
+      venueUrl: sanitizeSafeHttpUrl(d.venueUrl, 300),
+      bgmUrl: isPremium ? sanitizeSafeHttpUrl(d.bgmUrl, 500) : '',
       hideWatermark: isPremium && Boolean(d.hideWatermark),
       partnerBrand: isPremium && typeof d.partnerBrand === 'string' ? d.partnerBrand : '',
       envelopes: isPremium && Array.isArray(d.envelopes) ? d.envelopes : [],
