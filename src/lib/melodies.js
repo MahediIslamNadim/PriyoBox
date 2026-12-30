@@ -58,23 +58,40 @@ const SEQUENCES = {
   },
 };
 
+export function getMelodySequence(preset = 'birthday') {
+  return SEQUENCES[preset] || SEQUENCES.birthday;
+}
+
 export function playSynthTone(freq, dur = 0.25, vol = 0.08, delay = 0, wave = 'triangle') {
+  if (typeof window === 'undefined') return;
+  if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(dur) || dur <= 0) return;
+  const safeVol = Number.isFinite(vol) ? Math.min(1, Math.max(0.0002, vol)) : 0.08;
+  const safeDelay = Number.isFinite(delay) && delay > 0 ? delay : 0;
+
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!window.__tpAudioCtx) window.__tpAudioCtx = new AC();
     const ctx = window.__tpAudioCtx;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    const now = ctx.currentTime + delay;
+    const now = ctx.currentTime + safeDelay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = wave;
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(vol, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(safeVol, now + Math.min(0.025, dur * 0.5));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // already disconnected
+      }
+    };
     osc.start(now);
     osc.stop(now + dur + 0.03);
   } catch {
@@ -84,7 +101,7 @@ export function playSynthTone(freq, dur = 0.25, vol = 0.08, delay = 0, wave = 't
 
 export function playUnlockChime(muted, preset = 'birthday') {
   if (muted) return;
-  const seq = SEQUENCES[preset] || SEQUENCES.birthday;
+  const seq = getMelodySequence(preset);
   let offset = 0;
   seq.notes.slice(0, 4).forEach(([freq, dur]) => {
     playSynthTone(freq, dur * 0.85, 0.075, offset, seq.wave);
@@ -107,10 +124,11 @@ let __bgmTimer = null;
 
 export function startBgmLoop(isMutedFn, preset = 'birthday') {
   stopBgmLoop();
-  const seq = SEQUENCES[preset] || SEQUENCES.birthday;
+  const seq = getMelodySequence(preset);
+  const checkMuted = typeof isMutedFn === 'function' ? isMutedFn : () => Boolean(isMutedFn);
   let idx = 0;
   const playNext = () => {
-    if (!isMutedFn()) {
+    if (!checkMuted()) {
       const [freq, dur] = seq.notes[idx % seq.notes.length];
       playSynthTone(freq, dur * 1.15, 0.05, 0, seq.wave);
       playSynthTone(freq * 0.5, dur * 1.25, 0.022, 0, 'sine');

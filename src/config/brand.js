@@ -1,16 +1,19 @@
 // Centralized Brand & 4-Tier Pricing Configuration
 
+const ENV = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
+const parsedPagesOffset = Number(ENV.VITE_BASE_PAGES_OFFSET || 0);
+
 export const BRAND = {
-  name: import.meta.env.VITE_BRAND_NAME || 'PriyoBox',
-  tagline: import.meta.env.VITE_BRAND_TAGLINE || 'Digital Stationery',
-  domain: import.meta.env.VITE_BRAND_DOMAIN || 'priyobox.com',
-  supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@priyobox.com',
-  supportWhatsApp: import.meta.env.VITE_SUPPORT_WHATSAPP || '',
+  name: ENV.VITE_BRAND_NAME || 'PriyoBox',
+  tagline: ENV.VITE_BRAND_TAGLINE || 'Digital Stationery',
+  domain: ENV.VITE_BRAND_DOMAIN || 'priyobox.com',
+  supportEmail: ENV.VITE_SUPPORT_EMAIL || 'support@priyobox.com',
+  supportWhatsApp: ENV.VITE_SUPPORT_WHATSAPP || '',
   currency: '৳',
-  basePagesOffset: Number(import.meta.env.VITE_BASE_PAGES_OFFSET || 0),
+  basePagesOffset: Number.isFinite(parsedPagesOffset) && parsedPagesOffset >= 0 ? parsedPagesOffset : 0,
   payments: {
-    bkash: import.meta.env.VITE_BKASH_NUMBER || '01786130439',
-    nagad: import.meta.env.VITE_NAGAD_NUMBER || '01786130439',
+    bkash: ENV.VITE_BKASH_NUMBER || '01786130439',
+    nagad: ENV.VITE_NAGAD_NUMBER || '01786130439',
   },
 };
 
@@ -94,7 +97,10 @@ export function getPlanMeta(planId) {
 }
 
 export function getShareUrl(slug) {
-  if (!slug) return '';
-  const origin = typeof window !== 'undefined' ? window.location.origin : `https://${BRAND.domain}`;
-  return `${origin}/b/${slug}`;
+  const cleaned = String(slug || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return '';
+  const origin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : `https://${BRAND.domain}`;
+  return `${origin}/b/${encodeURIComponent(cleaned)}`;
 }
