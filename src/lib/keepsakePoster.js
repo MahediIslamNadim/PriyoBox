@@ -1,23 +1,100 @@
-import { THEMES } from '../data/templates';
-import { BRAND } from '../config/brand';
+import { THEMES } from '../data/templates.js';
+import { BRAND } from '../config/brand.js';
 
-function wrapLines(ctx, text, maxWidth, maxLines = 10) {
-  const words = String(text || '').replace(/\r/g, '').split(/\s+/).filter(Boolean);
+const IMAGE_LOAD_TIMEOUT_MS = 8000;
+
+export function isSafeImageUrl(url) {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) return true;
+  if (/^blob:/i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function buildPosterFilename(recipient, brandName = BRAND.name) {
+  const brandSlug = String(brandName || 'priyobox')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'priyobox';
+  const recipientSlug = String(recipient || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'card';
+  return `${brandSlug}-keepsake-${recipientSlug}.png`;
+}
+
+export function computeCoverCrop(imgWidth, imgHeight, boxWidth, boxHeight) {
+  if (
+    !Number.isFinite(imgWidth) ||
+    !Number.isFinite(imgHeight) ||
+    !Number.isFinite(boxWidth) ||
+    !Number.isFinite(boxHeight) ||
+    imgWidth <= 0 ||
+    imgHeight <= 0 ||
+    boxWidth <= 0 ||
+    boxHeight <= 0
+  ) {
+    return null;
+  }
+  const imgRatio = imgWidth / imgHeight;
+  const boxRatio = boxWidth / boxHeight;
+  let sx = 0;
+  let sy = 0;
+  let sw = imgWidth;
+  let sh = imgHeight;
+  if (imgRatio > boxRatio) {
+    sw = imgHeight * boxRatio;
+    sx = (imgWidth - sw) / 2;
+  } else {
+    sh = imgWidth / boxRatio;
+    sy = (imgHeight - sh) / 2;
+  }
+  return { sx, sy, sw, sh };
+}
+
+export function wrapLines(ctx, text, maxWidth, maxLines = 10) {
+  const limit = Math.max(0, Math.floor(Number(maxLines) || 0));
+  if (!limit || !ctx || typeof ctx.measureText !== 'function') return [];
+
+  const paragraphs = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const lines = [];
-  let current = '';
 
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && current) {
+  for (const para of paragraphs) {
+    if (lines.length >= limit) break;
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      if (lines.length > 0 && lines[lines.length - 1] !== '') {
+        lines.push('');
+      }
+      continue;
+    }
+
+    let current = '';
+    for (const word of words) {
+      if (lines.length >= limit) break;
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = word;
+        if (lines.length >= limit) {
+          current = '';
+          break;
+        }
+      } else {
+        current = test;
+      }
+    }
+    if (current && lines.length < limit) {
       lines.push(current);
-      current = word;
-      if (lines.length >= maxLines) break;
-    } else {
-      current = test;
     }
   }
-  if (current && lines.length < maxLines) lines.push(current);
-  return lines;
+  return lines.slice(0, limit);
 }
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -30,14 +107,30 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-async function loadImageSafe(url) {
-  if (!url) return null;
+async function loadImageSafe(url, timeoutMs = IMAGE_LOAD_TIMEOUT_MS) {
+  if (!isSafeImageUrl(url) || typeof Image === 'undefined') return null;
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        finish(img);
+      } else if (img.width > 0 && img.height > 0) {
+        finish(img);
+      } else {
+        finish(null);
+      }
+    };
+    img.onerror = () => finish(null);
+    img.src = url.trim();
   });
 }
 
@@ -92,13 +185,16 @@ const PAPER_PALETTES = {
   },
 };
 
-export async function downloadKeepsakeStoryPoster(data) {
+function renderPosterCanvas(data, loadedImg, firstPhoto) {
   const W = 1080;
   const H = 1920;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Unable to initialize 2D canvas context.');
+  }
 
   const theme = THEMES.find((t) => t.id === data.theme) || THEMES[0];
   const baseColor = theme.swatch || '#881337';
@@ -246,14 +342,14 @@ export async function downloadKeepsakeStoryPoster(data) {
     ctx.fillText(data.customSubtitle.slice(0, 46), W / 2, 386);
   }
 
-  // Optional hero Polaroid photo
-  const firstPhoto = (Array.isArray(data.photos) ? data.photos : []).find((p) => p?.url);
-  const loadedImg = firstPhoto ? await loadImageSafe(firstPhoto.url) : null;
-
   let textStartY = 470;
-  if (loadedImg) {
-    const frameW = 680;
-    const frameH = 560;
+  const imgW = loadedImg ? (loadedImg.naturalWidth || loadedImg.width || 0) : 0;
+  const imgH = loadedImg ? (loadedImg.naturalHeight || loadedImg.height || 0) : 0;
+  const frameW = 680;
+  const frameH = 560;
+  const crop = loadedImg ? computeCoverCrop(imgW, imgH, frameW - 44, frameH - 22) : null;
+
+  if (loadedImg && crop) {
     const fx = (W - frameW) / 2;
     const fy = 435;
 
@@ -268,27 +364,13 @@ export async function downloadKeepsakeStoryPoster(data) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Cover-crop photo into frame
-    const imgRatio = loadedImg.width / loadedImg.height;
-    const boxRatio = (frameW - 44) / (frameH - 22);
-    let sx = 0;
-    let sy = 0;
-    let sw = loadedImg.width;
-    let sh = loadedImg.height;
-    if (imgRatio > boxRatio) {
-      sw = loadedImg.height * boxRatio;
-      sx = (loadedImg.width - sw) / 2;
-    } else {
-      sh = loadedImg.width / boxRatio;
-      sy = (loadedImg.height - sh) / 2;
-    }
     ctx.save();
     drawRoundedRect(ctx, fx + 22, fy + 22, frameW - 44, frameH - 22, 10);
     ctx.clip();
-    ctx.drawImage(loadedImg, sx, sy, sw, sh, fx + 22, fy + 22, frameW - 44, frameH - 22);
+    ctx.drawImage(loadedImg, crop.sx, crop.sy, crop.sw, crop.sh, fx + 22, fy + 22, frameW - 44, frameH - 22);
     ctx.restore();
 
-    if (firstPhoto.caption) {
+    if (firstPhoto?.caption) {
       ctx.fillStyle = palette.polaroidCaption;
       ctx.font = '600 28px "Dancing Script", "Noto Serif Bengali", Georgia, serif';
       ctx.fillText(firstPhoto.caption.slice(0, 38), W / 2, fy + frameH + 46);
@@ -309,10 +391,12 @@ export async function downloadKeepsakeStoryPoster(data) {
   // Letter excerpt
   ctx.fillStyle = palette.body;
   ctx.font = '32px "Playfair Display", "Noto Serif Bengali", Georgia, serif';
-  const maxLines = loadedImg ? 8 : 16;
+  const maxLines = loadedImg && crop ? 8 : 16;
   const lines = wrapLines(ctx, data.letter || '', W - 280, maxLines);
   lines.forEach((line, idx) => {
-    ctx.fillText(line, W / 2, textStartY + idx * 54);
+    if (line) {
+      ctx.fillText(line, W / 2, textStartY + idx * 54);
+    }
   });
 
   // Sender signature
@@ -327,9 +411,28 @@ export async function downloadKeepsakeStoryPoster(data) {
     ctx.fillText(data.partnerBrand ? `Presented by ${data.partnerBrand}` : `${BRAND.name} · ${BRAND.domain}`, W / 2, H - 94);
   }
 
-  const pngUrl = canvas.toDataURL('image/png');
+  return canvas;
+}
+
+export async function downloadKeepsakeStoryPoster(rawData) {
+  const data = rawData && typeof rawData === 'object' ? rawData : {};
+  const firstPhoto = (Array.isArray(data.photos) ? data.photos : []).find((p) => p?.url);
+  const loadedImg = firstPhoto ? await loadImageSafe(firstPhoto.url) : null;
+
+  let canvas = renderPosterCanvas(data, loadedImg, firstPhoto);
+  let pngUrl;
+  try {
+    pngUrl = canvas.toDataURL('image/png');
+  } catch {
+    // Fallback cleanly without external photo if CORS taints the canvas
+    canvas = renderPosterCanvas(data, null, null);
+    pngUrl = canvas.toDataURL('image/png');
+  }
+
   const a = document.createElement('a');
   a.href = pngUrl;
-  a.download = `${BRAND.name.toLowerCase()}-keepsake-${(data.recipient || 'card').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+  a.download = buildPosterFilename(data.recipient, BRAND.name);
+  document.body?.appendChild(a);
   a.click();
+  a.remove();
 }
